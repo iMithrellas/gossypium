@@ -1,0 +1,36 @@
+{{define "base"}}
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{.Title}}</title>
+    <link rel="stylesheet" href="/static/app.css">
+    <script src="https://unpkg.com/htmx.org@1.9.10" defer></script>
+  </head>
+  <body class="bg-sand">
+    <header class="site-header">
+      <div class="brand">Gossypium</div>
+      <nav class="site-nav">
+        <a href="/chapters/intro">Chapters</a>
+        <a href="/wiki/welcome">Wiki</a>
+        <button class="lore-toggle" data-action="toggle-lore">Lore</button>
+      </nav>
+    </header>
+    <main class="page">
+      {{block "content" .}}{{end}}
+    </main>
+    <aside class="notes-panel">
+      {{template "notes" .}}
+    </aside>
+    <script>
+      document.addEventListener("click", function (event) {
+        if (!event.target || event.target.getAttribute("data-action") !== "toggle-lore") {
+          return
+        }
+        document.body.classList.toggle("lore-on")
+      })
+    </script>
+  </body>
+</html>
+{{end}}
