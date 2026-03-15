@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"hash/fnv"
 	"html"
 	"html/template"
 	"io/fs"
@@ -15,6 +16,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/yuin/goldmark"
@@ -45,10 +48,74 @@ type contentFile struct {
 	Slug string
 }
 
+type linkResolverStore struct {
+	mu sync.RWMutex
+	fn func(string) string
+}
+
+type contentBroadcaster struct {
+	mu          sync.Mutex
+	subscribers map[int]chan uint64
+	nextID      int
+	version     uint64
+}
+
+func newContentBroadcaster() *contentBroadcaster {
+	return &contentBroadcaster{subscribers: map[int]chan uint64{}}
+}
+
+func (b *contentBroadcaster) Subscribe() (int, <-chan uint64, uint64) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	id := b.nextID
+	b.nextID++
+	ch := make(chan uint64, 1)
+	b.subscribers[id] = ch
+	return id, ch, b.version
+}
+
+func (b *contentBroadcaster) Unsubscribe(id int) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	ch, ok := b.subscribers[id]
+	if !ok {
+		return
+	}
+	delete(b.subscribers, id)
+	close(ch)
+}
+
+func (b *contentBroadcaster) NotifyReload() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	b.version++
+	for _, ch := range b.subscribers {
+		select {
+		case ch <- b.version:
+		default:
+		}
+	}
+}
+
+func (s *linkResolverStore) Get() func(string) string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.fn
+}
+
+func (s *linkResolverStore) Set(fn func(string) string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.fn = fn
+}
+
 var (
 	markdownRenderer = goldmark.New(
 		goldmark.WithExtensions(extension.GFM),
-		goldmark.WithRendererOptions(gmhtml.WithUnsafe()),
+		goldmark.WithRendererOptions(gmhtml.WithUnsafe(), gmhtml.WithHardWraps()),
 	)
 	errUnpublished = errors.New("unpublished content")
 )
@@ -57,19 +124,15 @@ func main() {
 	cfg := resolveConfig()
 	contentRoot := cfg.ContentRoot
 
-	linkResolver, err := buildObsidianLinkResolver(contentRoot)
+	linkResolver, err := rebuildContentState(contentRoot, cfg.Validate, cfg.Strict)
 	if err != nil {
 		log.Fatal(err)
 	}
 
-	if cfg.Validate {
-		if err := validateContentLinks(contentRoot); err != nil {
-			if os.Getenv("GOSSYPIUM_STRICT_LINKS") == "1" {
-				log.Fatal(err)
-			}
-			log.Printf("warning: %v", err)
-		}
-	}
+	resolverStore := &linkResolverStore{}
+	resolverStore.Set(linkResolver)
+	broadcaster := newContentBroadcaster()
+	go watchContentChanges(contentRoot, 2*time.Second, cfg.Validate, cfg.Strict, resolverStore, broadcaster)
 
 	r := chi.NewRouter()
 
@@ -93,7 +156,7 @@ func main() {
 
 	r.Get("/chapters/{slug}", func(w http.ResponseWriter, r *http.Request) {
 		slug := chi.URLParam(r, "slug")
-		page, err := loadPageBySlug(contentRoot, "chapters", slug, linkResolver)
+		page, err := loadPageBySlug(contentRoot, "chapters", slug, resolverStore.Get())
 		if err != nil {
 			if errors.Is(err, errUnpublished) || errors.Is(err, os.ErrNotExist) {
 				http.NotFound(w, r)
@@ -121,7 +184,7 @@ func main() {
 
 	r.Get("/wiki/{slug}", func(w http.ResponseWriter, r *http.Request) {
 		slug := chi.URLParam(r, "slug")
-		page, err := loadPageBySlug(contentRoot, "wiki", slug, linkResolver)
+		page, err := loadPageBySlug(contentRoot, "wiki", slug, resolverStore.Get())
 		if err != nil {
 			if errors.Is(err, errUnpublished) || errors.Is(err, os.ErrNotExist) {
 				http.NotFound(w, r)
@@ -140,6 +203,10 @@ func main() {
 		})
 	})
 
+	r.Get("/_events/content", func(w http.ResponseWriter, r *http.Request) {
+		handleContentEvents(w, r, broadcaster)
+	})
+
 	r.Handle("/static/*", http.StripPrefix("/static/", http.FileServer(http.Dir("static"))))
 
 	log.Printf("serving markdown from %s on %s", contentRoot, cfg.Addr)
@@ -152,6 +219,7 @@ type config struct {
 	ContentRoot string
 	Addr        string
 	Validate    bool
+	Strict      bool
 }
 
 func resolveConfig() config {
@@ -171,8 +239,144 @@ func resolveConfig() config {
 		contentRoot = "content"
 	}
 
-	validate := *validateFlag || os.Getenv("GOSSYPIUM_STRICT_LINKS") == "1"
-	return config{ContentRoot: contentRoot, Addr: *addrFlag, Validate: validate}
+	strict := os.Getenv("GOSSYPIUM_STRICT_LINKS") == "1"
+	validate := *validateFlag || strict
+	return config{ContentRoot: contentRoot, Addr: *addrFlag, Validate: validate, Strict: strict}
+}
+
+func rebuildContentState(contentRoot string, validate bool, strict bool) (func(string) string, error) {
+	linkResolver, err := buildObsidianLinkResolver(contentRoot)
+	if err != nil {
+		return nil, err
+	}
+
+	if !validate {
+		return linkResolver, nil
+	}
+
+	if err := validateContentLinks(contentRoot); err != nil {
+		if strict {
+			return nil, err
+		}
+		log.Printf("warning: %v", err)
+	}
+
+	return linkResolver, nil
+}
+
+func watchContentChanges(contentRoot string, interval time.Duration, validate bool, strict bool, store *linkResolverStore, broadcaster *contentBroadcaster) {
+	lastFingerprint, err := contentFingerprint(contentRoot)
+	if err != nil {
+		log.Printf("warning: initial content fingerprint failed: %v", err)
+	}
+
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+
+	for range ticker.C {
+		nextFingerprint, err := contentFingerprint(contentRoot)
+		if err != nil {
+			log.Printf("warning: content fingerprint failed: %v", err)
+			continue
+		}
+		if nextFingerprint == lastFingerprint {
+			continue
+		}
+
+		linkResolver, err := rebuildContentState(contentRoot, validate, strict)
+		if err != nil {
+			if strict {
+				log.Printf("warning: content reload blocked: %v", err)
+				continue
+			}
+			log.Printf("warning: content reload partial: %v", err)
+			continue
+		}
+
+		store.Set(linkResolver)
+		lastFingerprint = nextFingerprint
+		log.Printf("content reloaded from %s", contentRoot)
+		broadcaster.NotifyReload()
+	}
+}
+
+func handleContentEvents(w http.ResponseWriter, r *http.Request, broadcaster *contentBroadcaster) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+
+	id, ch, version := broadcaster.Subscribe()
+	defer broadcaster.Unsubscribe(id)
+
+	if _, err := fmt.Fprintf(w, "event: ready\ndata: %d\n\n", version); err != nil {
+		return
+	}
+	flusher.Flush()
+
+	heartbeat := time.NewTicker(20 * time.Second)
+	defer heartbeat.Stop()
+
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case version := <-ch:
+			if _, err := fmt.Fprintf(w, "event: reload\ndata: %d\n\n", version); err != nil {
+				return
+			}
+			flusher.Flush()
+		case <-heartbeat.C:
+			if _, err := fmt.Fprint(w, ": keepalive\n\n"); err != nil {
+				return
+			}
+			flusher.Flush()
+		}
+	}
+}
+
+func contentFingerprint(contentRoot string) (uint64, error) {
+	hasher := fnv.New64a()
+
+	err := filepath.WalkDir(contentRoot, func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if d.IsDir() {
+			return nil
+		}
+		if filepath.Ext(d.Name()) != ".md" {
+			return nil
+		}
+
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+
+		rel, err := filepath.Rel(contentRoot, path)
+		if err != nil {
+			return err
+		}
+
+		_, _ = hasher.Write([]byte(filepath.ToSlash(rel)))
+		_, _ = hasher.Write([]byte("\n"))
+		_, _ = hasher.Write([]byte(fmt.Sprintf("%d:%d\n", info.ModTime().UnixNano(), info.Size())))
+		return nil
+	})
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return 0, nil
+		}
+		return 0, err
+	}
+
+	return hasher.Sum64(), nil
 }
 
 func render(w http.ResponseWriter, name string, data any) {

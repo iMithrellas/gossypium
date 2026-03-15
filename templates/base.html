@@ -8,13 +8,13 @@
     <link rel="stylesheet" href="/static/app.css">
     <script src="https://unpkg.com/htmx.org@1.9.10" defer></script>
   </head>
-  <body class="bg-sand lore-on">
+  <body class="bg-sand">
     <header class="site-header">
       <div class="brand">Gossypium</div>
       <nav class="site-nav">
         <a href="/chapters">Chapters</a>
         <a href="/wiki">Wiki</a>
-        <button class="lore-toggle" data-action="toggle-lore" type="button" aria-pressed="true">Lore</button>
+        <button class="lore-toggle" data-action="toggle-lore" type="button" aria-pressed="false">Lore</button>
       </nav>
     </header>
     <main class="page">
@@ -33,9 +33,30 @@
         toggle.setAttribute("aria-pressed", isOn ? "true" : "false")
       }
 
+      function getCookie(name) {
+        var key = name + "="
+        var cookies = document.cookie ? document.cookie.split(";") : []
+        for (var i = 0; i < cookies.length; i++) {
+          var cookie = cookies[i].trim()
+          if (cookie.indexOf(key) === 0) {
+            return decodeURIComponent(cookie.substring(key.length))
+          }
+        }
+        return ""
+      }
+
+      function setLoreCookie(isOn) {
+        document.cookie = "gossypium_lore=" + encodeURIComponent(isOn ? "on" : "off") + "; Path=/; Max-Age=31536000; SameSite=Lax"
+      }
+
       function toggleLore() {
         document.body.classList.toggle("lore-on")
+        setLoreCookie(document.body.classList.contains("lore-on"))
         syncLoreToggle()
+      }
+
+      if (getCookie("gossypium_lore") === "on") {
+        document.body.classList.add("lore-on")
       }
 
       syncLoreToggle()
@@ -64,6 +85,13 @@
           toggleLore()
         }
       })
+
+      if (window.EventSource) {
+        var contentEvents = new EventSource("/_events/content")
+        contentEvents.addEventListener("reload", function () {
+          window.location.reload()
+        })
+      }
     </script>
   </body>
 </html>

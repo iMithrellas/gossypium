@@ -5,7 +5,29 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
+
+func TestContentBroadcasterNotifyReload(t *testing.T) {
+	b := newContentBroadcaster()
+	id, ch, version := b.Subscribe()
+	defer b.Unsubscribe(id)
+
+	if version != 0 {
+		t.Fatalf("initial version = %d, want 0", version)
+	}
+
+	b.NotifyReload()
+
+	select {
+	case got := <-ch:
+		if got != 1 {
+			t.Fatalf("reload version = %d, want 1", got)
+		}
+	case <-time.After(100 * time.Millisecond):
+		t.Fatal("timed out waiting for reload event")
+	}
+}
 
 func TestSplitFrontmatter(t *testing.T) {
 	tests := []struct {
@@ -226,6 +248,40 @@ func TestBuildObsidianLinkResolverDisablesUnpublished(t *testing.T) {
 	}
 	if got := resolve("Draft Chapter"); got != "" {
 		t.Fatalf("resolve(Draft Chapter) = %q, want empty (disabled)", got)
+	}
+}
+
+func TestContentFingerprintChangesOnMarkdownEdit(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "Wiki", "Test.md")
+	mustWriteFile(t, path, "---\npublish: true\ntype: wiki\n---\n# Test\n")
+
+	first, err := contentFingerprint(root)
+	if err != nil {
+		t.Fatalf("contentFingerprint() first error = %v", err)
+	}
+
+	time.Sleep(2 * time.Millisecond)
+	mustWriteFile(t, path, "---\npublish: true\ntype: wiki\n---\n# Test\n\nUpdated\n")
+
+	second, err := contentFingerprint(root)
+	if err != nil {
+		t.Fatalf("contentFingerprint() second error = %v", err)
+	}
+
+	if first == second {
+		t.Fatalf("contentFingerprint() unchanged after edit: %d", first)
+	}
+}
+
+func TestRenderMarkdownPreservesLineEndings(t *testing.T) {
+	rendered, err := renderMarkdown("first line\nsecond line")
+	if err != nil {
+		t.Fatalf("renderMarkdown() error = %v", err)
+	}
+
+	if !strings.Contains(rendered, "first line<br") {
+		t.Fatalf("renderMarkdown() = %q, want soft line break rendered as <br>", rendered)
 	}
 }
 
