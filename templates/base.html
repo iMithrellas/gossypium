@@ -14,7 +14,7 @@
       <nav class="site-nav">
         <a href="/chapters">Chapters</a>
         <a href="/wiki">Wiki</a>
-        <button class="lore-toggle" data-action="toggle-lore">Lore</button>
+        <button class="lore-toggle" data-action="toggle-lore" type="button" aria-pressed="true">Lore</button>
       </nav>
     </header>
     <main class="page">
@@ -24,9 +24,21 @@
       {{template "notes" .}}
     </aside>
     <script>
+      function syncLoreToggle() {
+        var isOn = document.body.classList.contains("lore-on")
+        var toggle = document.querySelector('[data-action="toggle-lore"]')
+        if (!toggle) {
+          return
+        }
+        toggle.setAttribute("aria-pressed", isOn ? "true" : "false")
+      }
+
       function toggleLore() {
         document.body.classList.toggle("lore-on")
+        syncLoreToggle()
       }
+
+      syncLoreToggle()
 
       document.addEventListener("click", function (event) {
         if (!event.target || event.target.getAttribute("data-action") !== "toggle-lore") {
