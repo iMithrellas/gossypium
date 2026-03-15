@@ -1,0 +1,19 @@
+{{define "content"}}
+  <article class="wiki">
+    <header class="wiki-header">
+      <p class="eyebrow">{{.Eyebrow}}</p>
+      <h1>{{.Title}}</h1>
+    </header>
+    <div class="content">
+      {{if .Items}}
+        <ul class="entry-list">
+          {{range .Items}}
+            <li><a href="{{.URL}}">{{.Title}}</a></li>
+          {{end}}
+        </ul>
+      {{else}}
+        <p>{{.EmptyMessage}}</p>
+      {{end}}
+    </div>
+  </article>
+{{end}}

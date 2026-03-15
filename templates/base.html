@@ -8,12 +8,12 @@
     <link rel="stylesheet" href="/static/app.css">
     <script src="https://unpkg.com/htmx.org@1.9.10" defer></script>
   </head>
-  <body class="bg-sand">
+  <body class="bg-sand lore-on">
     <header class="site-header">
       <div class="brand">Gossypium</div>
       <nav class="site-nav">
-        <a href="/chapters/intro">Chapters</a>
-        <a href="/wiki/welcome">Wiki</a>
+        <a href="/chapters">Chapters</a>
+        <a href="/wiki">Wiki</a>
         <button class="lore-toggle" data-action="toggle-lore">Lore</button>
       </nav>
     </header>
@@ -24,11 +24,33 @@
       {{template "notes" .}}
     </aside>
     <script>
+      function toggleLore() {
+        document.body.classList.toggle("lore-on")
+      }
+
       document.addEventListener("click", function (event) {
         if (!event.target || event.target.getAttribute("data-action") !== "toggle-lore") {
           return
         }
-        document.body.classList.toggle("lore-on")
+        toggleLore()
+      })
+
+      document.addEventListener("keydown", function (event) {
+        if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) {
+          return
+        }
+
+        var target = event.target
+        if (target) {
+          var tag = target.tagName
+          if (target.isContentEditable || tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") {
+            return
+          }
+        }
+
+        if (event.key === "l" || event.key === "L") {
+          toggleLore()
+        }
       })
     </script>
   </body>
