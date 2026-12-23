@@ -172,6 +172,13 @@ test("reader preferences, previews, live edits and offline wiki navigation", asy
     await page.fit(420);
 
     await open(pathToFileURL(join(game, "index.html")).href);
+    await page.search("shortens", "The Foundry Handbook");
+    await keys("\uE007");
+    await until("readable game values", () => visible("Current damage is 18 per strike."));
+    assert.ok(await visible("bring two steel ingots"));
+    assert.ok(await visible("Opening the gate shortens it to eight."));
+    assert.equal(await visible("steel_sword"), false);
+    assert.equal(await visible("pathfinding_demo"), false);
     await page.search("steel sword", "Steel Sword");
     await keys("\uE007"); // Enter
     await until("local image", () => evaluate(

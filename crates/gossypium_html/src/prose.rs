@@ -187,9 +187,15 @@ impl Prose<'_> {
                 self.scope = outer;
                 self.out.push_str("</aside>");
             }
-            Node::Custom { name, value } => match self.renderer.extensions.get(name) {
+            Node::Custom {
+                name,
+                value,
+                fallback,
+            } => match self.renderer.extensions.get(name) {
                 Some(render) => self.out.push_str(&render(value)),
-                None => self.out.push_str(&esc(value)),
+                None => self
+                    .out
+                    .push_str(&esc(fallback.as_deref().unwrap_or(value))),
             },
         }
     }

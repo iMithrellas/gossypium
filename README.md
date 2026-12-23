@@ -30,6 +30,8 @@ gossypium build --config examples/game/gossypium.toml --profile game --strict
 
 The second command produces both `examples/game/dist/game/index.html` and `examples/game/dist/game/index.gossypium`. Open the HTML directly or serve the output directory at the root of a static host with directory indexes.
 
+Open **The Foundry Handbook** on the website. The line `{{stat:steel_sword.damage|18}}` shows the base damage of 18. The native reader uses the same element to display live damage as you equip or sharpen the sword. See [text for readers without a game](docs/authoring.md#text-for-readers-without-a-game).
+
 ## Run the native reader
 
 Build the game publication above, then run one of these commands. The graphical example uses Bevy 0.20.1 and needs a graphics driver and a window system. On Linux the example enables X11. Remove the optional `audio` feature to build without ALSA development headers on Linux. The smoke check runs without a display.

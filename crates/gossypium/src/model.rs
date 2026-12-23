@@ -254,6 +254,9 @@ pub enum Node {
     Custom {
         name: String,
         value: String,
+        /// Readable text for search, previews and consumers without a renderer.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        fallback: Option<String>,
     },
 }
 
@@ -307,37 +310,40 @@ impl Node {
 
 /// Readable text for previews, indexing, simple renderers and accessibility labels.
 pub fn plain_text(nodes: &[Node]) -> String {
-    fn append(nodes: &[Node], text: &mut String) {
-        for node in nodes {
-            match node {
-                Node::Text { text: s } | Node::Code { text: s } => text.push_str(s),
-                Node::Media { alt, .. } => text.push_str(alt),
-                Node::Custom { value, .. } => text.push_str(value),
-                Node::CodeBlock { text: s, .. } => {
-                    text.push_str(s);
-                    text.push('\n');
-                }
-                Node::Break { .. } | Node::Rule => text.push('\n'),
-                Node::Callout {
-                    title, children, ..
-                } => {
-                    text.push_str(title);
-                    text.push('\n');
-                    append(children, text);
-                }
-                Node::Paragraph { .. }
-                | Node::Heading { .. }
-                | Node::Item { .. }
-                | Node::TableCell { .. }
-                | Node::Transclusion { .. } => {
-                    append(node.children(), text);
-                    text.push('\n');
-                }
-                _ => append(node.children(), text),
+    let mut text = String::new();
+    append_text(nodes, &mut text);
+    text.trim().to_owned()
+}
+
+pub(crate) fn append_text(nodes: &[Node], text: &mut String) {
+    for node in nodes {
+        match node {
+            Node::Text { text: s } | Node::Code { text: s } => text.push_str(s),
+            Node::Media { alt, .. } => text.push_str(alt),
+            Node::Custom {
+                value, fallback, ..
+            } => text.push_str(fallback.as_deref().unwrap_or(value)),
+            Node::CodeBlock { text: s, .. } => {
+                text.push_str(s);
+                text.push('\n');
             }
+            Node::Break { .. } | Node::Rule => text.push('\n'),
+            Node::Callout {
+                title, children, ..
+            } => {
+                text.push_str(title);
+                text.push('\n');
+                append_text(children, text);
+            }
+            Node::Paragraph { .. }
+            | Node::Heading { .. }
+            | Node::Item { .. }
+            | Node::TableCell { .. }
+            | Node::Transclusion { .. } => {
+                append_text(node.children(), text);
+                text.push('\n');
+            }
+            _ => append_text(node.children(), text),
         }
     }
-    let mut text = String::new();
-    append(nodes, &mut text);
-    text.trim().to_owned()
 }

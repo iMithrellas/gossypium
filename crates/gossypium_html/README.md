@@ -92,7 +92,9 @@ renderer.register_node("item", |value| {
 });
 ```
 
-A `Node::Custom` named `item` passes its plain payload to this callback. Registering the same name replaces the callback. Unregistered kinds render as escaped text. A callback is trusted application code and returns HTML. Escape every text interpolation, validate any URL independently and use inline markup for inline extensions. `escape_html` handles text and quoted attributes only. Ordinary content cannot opt into raw HTML.
+A `Node::Custom` named `item` passes its plain payload to this callback. Registering the same name replaces the callback. Unregistered kinds display the escaped fallback text or, if absent, the escaped payload. For example, `{{item:steel_sword|Steel Sword}}` displays “Steel Sword” on a stock site and passes `steel_sword` to a registered renderer.
+
+A callback is trusted application code and returns HTML. Escape every text interpolation, validate any URL independently and use inline markup for inline extensions. `escape_html` handles text and quoted attributes only. Ordinary content cannot opt into raw HTML.
 
 The built-in renderer limits links to published document routes, catalogued media, HTTP(S) and mail addresses. Media accepts catalogued files and HTTP(S). It preserves compiler heading IDs and scopes copies inside transclusions separately. The `g:` prefix is reserved for generated IDs.
 

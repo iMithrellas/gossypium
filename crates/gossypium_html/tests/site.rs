@@ -196,10 +196,12 @@ fn theme_layout_extensions_and_lore_are_host_options() {
             Node::Custom {
                 name: "key".into(),
                 value: "<Enter>".into(),
+                fallback: Some("Press <Return> & wait".into()),
             },
             Node::Custom {
                 name: "raw".into(),
                 value: "<script>bad()</script>".into(),
+                fallback: None,
             },
         ],
     );
@@ -210,7 +212,8 @@ fn theme_layout_extensions_and_lore_are_host_options() {
     assert!(one.contains(r#"class="lore-link""#));
     assert!(one.contains(r#"data-preview="Preview two""#));
     assert!(one.contains(r#"src="../../static/app.js""#));
-    assert!(one.contains("&lt;Enter&gt;"));
+    assert!(one.contains("Press &lt;Return&gt; &amp; wait"));
+    assert!(!one.contains("&lt;Enter&gt;"));
 
     let css = ":root { --measure: 36rem; }";
     let mut renderer = Renderer::new(Theme {

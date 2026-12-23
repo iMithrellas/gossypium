@@ -8,7 +8,7 @@ order: 1
 # Arrival
 
 The [[Anvil|old forge]] was still warm.
-A small {{item:steel_sword}} lay beside it.
+A small {{item:steel_sword|steel sword}} lay beside it.
 
 ## A visitor
 

@@ -9,6 +9,7 @@ use linkify::{LinkFinder, LinkKind};
 pub struct Semantic {
     pub name: String,
     pub value: String,
+    pub fallback: Option<String>,
 }
 
 impl Semantic {
@@ -16,7 +17,14 @@ impl Semantic {
         Self {
             name: name.into(),
             value: value.into(),
+            fallback: None,
         }
+    }
+
+    /// Attach plain text for search and consumers without an application binding.
+    pub fn with_fallback(mut self, text: impl Into<String>) -> Self {
+        self.fallback = Some(text.into());
+        self
     }
 }
 
@@ -48,8 +56,16 @@ impl Default for Extensions {
                 open: "{{".into(),
                 close: "}}".into(),
                 decode: Arc::new(|body| {
-                    let (name, value) = body.split_once(':')?;
-                    valid_name(name.trim()).then(|| Semantic::new(name.trim(), value.trim()))
+                    let (name, data) = body.split_once(':')?;
+                    if !valid_name(name.trim()) {
+                        return None;
+                    }
+                    let (value, label) = data.split_once('|').unzip();
+                    let element = Semantic::new(name.trim(), value.unwrap_or(data).trim());
+                    Some(match label {
+                        Some(text) => element.with_fallback(text.trim()),
+                        None => element,
+                    })
                 }),
             }],
             validators: BTreeMap::new(),
@@ -131,7 +147,12 @@ impl Extensions {
             };
             let end = from + len + syntax.close.len();
             push_text(out, &text[start..offset]);
-            if let Some(Semantic { name, value }) = (syntax.decode)(&text[from..from + len]) {
+            if let Some(Semantic {
+                name,
+                value,
+                fallback,
+            }) = (syntax.decode)(&text[from..from + len])
+            {
                 let canonical = if !valid_name(&name) {
                     Err(format!("invalid semantic name {name:?}"))
                 } else if let Some(validate) = self.validators.get(&name) {
@@ -140,7 +161,11 @@ impl Extensions {
                     Ok(value)
                 };
                 match canonical {
-                    Ok(value) => out.push(Node::Custom { name, value }),
+                    Ok(value) => out.push(Node::Custom {
+                        name,
+                        value,
+                        fallback,
+                    }),
                     Err(message) => error(offset, format!("invalid {name} element: {message}")),
                 }
             } else {

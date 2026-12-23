@@ -55,7 +55,7 @@ fn shared_fixture_compiles_and_round_trips_without_vault_access() {
     let doc = &result.bundle.documents["arrival"];
     let all = flattened(&doc.nodes);
     assert!(all.iter().any(|node| matches!(node, Node::Callout { fold: Some(false), title, .. } if title == "The visitor")), "{all:?}");
-    assert!(all.iter().any(|node| matches!(node, Node::Custom { name, value } if name == "item" && value == "steel_sword")));
+    assert!(all.iter().any(|node| matches!(node, Node::Custom { name, value, fallback: Some(label) } if name == "item" && value == "steel_sword" && label == "steel sword")));
     assert!(all.iter().any(|node| matches!(node, Node::Table { .. })));
     assert!(all.iter().any(|node| matches!(node, Node::Footnote { .. })));
     let output = result.bundle_files().unwrap();
@@ -331,13 +331,15 @@ fn code_and_fences_are_literal_but_semantic_extensions_can_validate_prose() {
     assert!(
         all.contains(&&Node::Custom {
             name: "term".into(),
-            value: "STEEL".into()
+            value: "STEEL".into(),
+            fallback: None,
         }),
         "{all:?}"
     );
     assert!(all.contains(&&Node::Custom {
         name: "stat".into(),
-        value: "steel_sword.damage".into()
+        value: "steel_sword.damage".into(),
+        fallback: None,
     }));
     assert!(all.iter().any(|n| matches!(n, Node::CodeBlock { language, text } if language == "rust" && text.contains(":::only"))));
     let invalid = compiler
@@ -345,6 +347,53 @@ fn code_and_fences_are_literal_but_semantic_extensions_can_validate_prose() {
         .unwrap();
     assert_eq!(invalid.diagnostics[0].code, "semantic-node");
     assert_eq!(invalid.diagnostics[0].column, 5);
+}
+
+#[test]
+fn semantic_labels_supply_titles_search_and_previews_while_preserving_provider_keys() {
+    let mut compiler = Compiler::default();
+    compiler
+        .register_node("gauge", |id| Ok(id.to_uppercase()))
+        .unwrap();
+    compiler
+        .register_syntax("<<", ">>", |id| {
+            Some(Semantic::new("term", id).with_fallback("the tower"))
+        })
+        .unwrap();
+    let input = files(&[(
+        "Guide.md",
+        &published(
+            "guide",
+            "# **The** {{item:itm301|Bell}}\n\n## {{item:itm301|Bell}} and rope\n\nAt <<loc51>>, the charge is {{gauge:meter2|twelve}}.\n\n:::only staff\n{{item:draftcode|hiddenlabel}}\n:::\n",
+        ),
+    )]);
+    let result = compiler.compile_sources(&input).unwrap();
+    assert_clean(&result);
+    let info = &result.bundle.manifest.documents["guide"];
+    assert_eq!(info.title, "The Bell");
+    assert_eq!(info.headings[0].id, "bell-and-rope");
+    assert_eq!(
+        info.preview,
+        "Bell and rope At the tower, the charge is twelve."
+    );
+    assert_eq!(result.bundle.manifest.search("bell twel tower").len(), 1);
+    for key in ["meter2", "itm301", "loc51", "draftcode", "hiddenlabel"] {
+        assert!(result.bundle.manifest.search(key).is_empty());
+    }
+    let body = &result.bundle.documents["guide"];
+    assert!(flattened(&body.nodes).iter().any(|node| matches!(node,
+        Node::Custom { name, value, fallback: Some(label) }
+        if name == "gauge" && value == "METER2" && label == "twelve"
+    )));
+    let files = result.bundle_files().unwrap();
+    assert_eq!(
+        Document::from_bytes(&files[&document_path("guide")]).unwrap(),
+        *body
+    );
+    for bytes in files.values() {
+        let text = String::from_utf8_lossy(bytes);
+        assert!(!text.contains("draftcode") && !text.contains("hiddenlabel"));
+    }
 }
 
 #[test]

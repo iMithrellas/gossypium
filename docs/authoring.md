@@ -102,3 +102,13 @@ A diagram of the lock is available in {{scene:gate}}.
 ```
 
 A callout without a sign stays expanded. A minus starts collapsed, a plus starts open. The type can be custom. `{{name:value}}` becomes a semantic node. Register validators and other inline delimiters in the [core API](../crates/gossypium/README.md). Code spans and code blocks stay literal. The browser and Bevy integrations can interpret the same element differently.
+
+### Text for readers without a game
+
+Give an element an optional plain-text label after the first pipe. For example, an author can write the same line for the web and the live encyclopedia.
+
+```markdown
+Equip {{item:steel_sword|Steel Sword}}. It deals {{stat:steel_sword.damage|18}} damage.
+```
+
+The website shows “Equip Steel Sword. It deals 18 damage.” The game receives `steel_sword` and `steel_sword.damage` and can replace the labels with interactive, current values. The static label also supplies searchable text and hover previews. A reader without a label or a custom renderer uses the payload. Keep both the label and payload suitable for the audience. The bundle contains both. Use a single run of plain text inside the braces and escape the pipe as `\|` in a Markdown table.

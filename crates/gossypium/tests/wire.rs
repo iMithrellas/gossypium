@@ -33,6 +33,25 @@ fn load_frozen_v1_without_markdown() {
 }
 
 #[test]
+fn v1_custom_elements_keep_their_payload_with_or_without_readable_text() {
+    let doc = Document::from_bytes(
+        br#"{
+        "version":1,"id":"atlas","metadata":{},"nodes":[
+            {"kind":"custom","name":"term","value":"Bay"},
+            {"kind":"text","text":" and "},
+            {"kind":"custom","name":"term","value":"port_13","fallback":"Harbour"}
+        ]
+    }"#,
+    )
+    .unwrap();
+    assert_eq!(plain_text(&doc.nodes), "Bay and Harbour");
+    let encoded = serde_json::to_value(&doc).unwrap();
+    assert!(encoded["nodes"][0].get("fallback").is_none());
+    assert_eq!(encoded["nodes"][2]["value"], "port_13");
+    assert_eq!(encoded["nodes"][2]["fallback"], "Harbour");
+}
+
+#[test]
 fn search_entries_must_belong_to_visible_documents_and_carry_weight() {
     let mut index: serde_json::Value = serde_json::from_slice(INDEX).unwrap();
     for postings in [

@@ -386,7 +386,11 @@ impl Article<'_, '_, '_> {
                         self.span(flow, style, format!("[Unavailable: {alt}]"));
                     }
                 }
-                S::Custom { name, value } => {
+                S::Custom {
+                    name,
+                    value,
+                    fallback,
+                } => {
                     let binding = Binding {
                         document: document.to_owned(),
                         name: name.clone(),
@@ -397,7 +401,7 @@ impl Article<'_, '_, '_> {
                         flow.run = None;
                         self.commands.spawn((column(6.), ChildOf(parent))).id()
                     } else {
-                        self.span(flow, style, value)
+                        self.span(flow, style, fallback.as_ref().unwrap_or(value))
                     };
                     let mut element = self.commands.entity(entity);
                     element.insert((

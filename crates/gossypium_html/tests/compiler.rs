@@ -38,6 +38,11 @@ fn shared_vault_connects_story_to_lore_and_back() {
     assert!(!result.has_errors(), "{:?}", result.diagnostics);
 
     let mut renderer = Renderer::new(Theme::default());
+    let plain = renderer.render_site(&result.bundle, false).unwrap();
+    assert!(
+        file(&plain, "chapters/arrival/index.html").contains("A small steel sword lay beside it.")
+    );
+    assert_absent(&plain, &["steel_sword"]);
     renderer.register_node("item", |name| format!("<mark>{}</mark>", escape_html(name)));
     let files = renderer.render_site(&result.bundle, false).unwrap();
     assert!(files.keys().all(|key| !key.starts_with('/')));

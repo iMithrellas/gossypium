@@ -139,6 +139,18 @@ fn headings(events: &mut Vec<Spanned>) -> (Option<String>, Vec<Heading>) {
                 }
                 Event::End(TagEnd::Link | TagEnd::Image) => bare_target = false,
                 _ if bare_target => {}
+                // Titles and the outline are collected before the link graph exists.
+                // Use the built-in readable text without invoking host validators twice.
+                Event::Text(text) if text.contains("{{") => {
+                    let mut nodes = Vec::new();
+                    super::extensions::Extensions::default().parse(
+                        text,
+                        &mut nodes,
+                        false,
+                        |_, _| {},
+                    );
+                    crate::model::append_text(&nodes, &mut label);
+                }
                 Event::Text(text) | Event::Code(text) | Event::InlineHtml(text) => {
                     label.push_str(text)
                 }

@@ -56,6 +56,8 @@ assert_eq!(plain_text(&build.bundle.documents["topic"].nodes), "See tide and qua
 
 The built-in `{{name:value}}` form is available to every host. A validator can canonicalize a payload or report an author error. Unknown names pass through as `Node::Custom`. A decoder registered with `register_syntax` operates on inline text, outside code spans and fenced code. Delimiters should survive Markdown parsing as one text run. The two backends decide how to render and interact with this data. Keep domain types in your application.
 
+Use `{{term:quay|the old quay}}` or return `Semantic::new("term", "quay").with_fallback("the old quay")` from a decoder to supply readable text. The validator and application binding receive the payload. Previews, full-text search and renderers without a matching extension use the fallback. Both strings are part of the published node.
+
 ## Read without compiling
 
 Use `gossypium = { version = "0.1", default-features = false }` for a parser-free runtime once the package is published. A workspace member or a Git consumer can use the same feature setting.

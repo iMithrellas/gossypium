@@ -115,7 +115,7 @@ Change `ReaderControls.shortcuts` or `search_shortcuts` to rebind keys. Set `key
 
 ## Live data, custom rendering and interactions
 
-The compiler emits custom nodes such as `{{meter:pressure}}`. Each occurrence gets a `Binding` containing the source document, name and payload. The default inline content is the payload. Install renderers at app construction. Keep game rules and domain data in the host.
+The compiler emits custom nodes such as `{{meter:pressure}}`. Each occurrence gets a `Binding` containing the source document, name and payload. The default inline text is the optional fallback or the payload. With `{{meter:pressure|30 kPa}}`, the span starts with “30 kPa” while the provider receives `pressure`. Install renderers at app construction. Keep game rules and domain data in the host.
 
 ```rust
 use bevy::prelude::*;

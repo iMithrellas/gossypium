@@ -35,7 +35,7 @@ pub(crate) struct Renderers(pub BTreeMap<String, Element>);
 /// Renderers only run on creation. Providers update existing inline entities.
 /// For query-based bindings, add a normal system to [`ReaderSet::Bind`].
 pub trait ReaderAppExt {
-    /// Style, tag or observe an inline span. Its initial text is the payload.
+    /// Style, tag or observe an inline span. It starts with the fallback text or payload.
     fn register_inline(
         &mut self,
         name: impl Into<String>,

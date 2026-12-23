@@ -112,8 +112,8 @@ impl Renderer {
     /// Register or replace the HTML renderer for a `Node::Custom` kind.
     ///
     /// The callback receives plain, untrusted text and returns **trusted HTML**.
-    /// Escape interpolated text with [`escape_html`]. Unregistered kinds are
-    /// displayed as escaped text.
+    /// Escape interpolated text with [`escape_html`]. Unregistered kinds display the escaped
+    /// fallback text or, if absent, the escaped payload.
     ///
     /// ```
     /// use gossypium_html::{Renderer, Theme, escape_html};

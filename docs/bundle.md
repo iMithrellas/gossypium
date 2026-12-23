@@ -45,7 +45,7 @@ Every JSON entry has a numeric `version`. Readers must reject unsupported versio
 }
 ```
 
-`metadata` contains the profile's explicitly exported JSON-compatible values. `nodes` and all `children` arrays are ordered. Every node has a `kind`. Optional fields are present as JSON null when absent. Text is plain Unicode. Escape it in HTML and render it as text in native UI.
+`metadata` contains the profile's explicitly exported JSON-compatible values. `nodes` and all `children` arrays are ordered. Every node has a `kind`. Optional fields are present as JSON null when absent, except for `custom.fallback`, which may be omitted. Text is plain Unicode. Escape it in HTML and render it as text in native UI.
 
 | Kinds | Additional fields |
 | --- | --- |
@@ -63,7 +63,9 @@ Every JSON entry has a numeric `version`. Readers must reject unsupported versio
 | `link` | `target` object, `title`, `lore` boolean, `children` |
 | `media` | `source`, `media` using a catalog kind, `alt`, `title`, nullable integer `width` and `height` |
 | `transclusion` | `document` ID, nullable `heading` anchor, `children` containing the expanded snapshot |
-| `custom` | `name` and `value` strings interpreted by the host |
+| `custom` | `name` and `value` strings interpreted by the host, plus optional plain text `fallback` |
+
+For `{"kind":"custom","name":"stat","value":"engine.speed","fallback":"30"}`, a data provider looks up `engine.speed`. Generic renderers, previews and indexing use “30”. With no fallback, they use the value. The optional field is additive in version 1.
 
 A link's target is one of `{"kind":"document","id":"atlas","heading":null}`, `{"kind":"external","url":"https://example.org"}` or `{"kind":"asset","path":"assets/…"}`. Never use a document ID as an arbitrary path. Loaders validate IDs, relative media paths and supported URL schemes. The host should also decide whether to fetch remote media or open external links.
 

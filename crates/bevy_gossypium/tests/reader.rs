@@ -38,6 +38,7 @@ fn custom(name: &str) -> S {
     S::Custom {
         name: name.into(),
         value: "heat".into(),
+        fallback: None,
     }
 }
 
@@ -797,6 +798,8 @@ fn shared_fixture_compiles_and_navigates_through_real_bundle_loaders() {
     );
     loaded(&mut app, "arrival");
     assert!(contains_span(&mut app, "old forge"));
+    assert!(contains_span(&mut app, "steel sword"));
+    assert!(!contains_span(&mut app, "steel_sword"));
     assert!(contains_span(&mut app, "tongs"));
     assert!(contains_span(&mut app, "copper wire"));
     assert!(contains_span(&mut app, "[craft]"));
