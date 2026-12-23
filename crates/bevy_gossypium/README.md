@@ -22,6 +22,14 @@ bevy = "0.20.1"
 bevy_gossypium = { path = "../gossypium/crates/bevy_gossypium" }
 ```
 
+To consume a Git revision, point Cargo at the repository root. Cargo finds the plugin and its matching core in the same commit. For example, replace the path dependency above with this line, adjusting the absolute path and using the output of `git rev-parse HEAD` for `rev`.
+
+```toml
+bevy_gossypium = { git = "file:///absolute/path/to/gossypium", rev = "<commit>" }
+```
+
+For a shared checkout, use the HTTPS URL of a Git repository containing that revision instead of the local file URL. The plugin re-exports its exact core as `bevy_gossypium::gossypium`. This avoids a second copy of the core's Rust types in your game.
+
 ```rust
 use bevy::prelude::*;
 use bevy_gossypium::{GossypiumPlugin, ReaderAction, ReaderControls, ReaderTheme};
@@ -177,6 +185,7 @@ cargo run -p bevy_gossypium --example standalone -- --smoke
 cargo run -p bevy_gossypium --example standalone --features markdown -- --markdown --smoke
 cargo test -p bevy_gossypium --no-default-features
 cargo test -p bevy_gossypium --features markdown --all-targets
+cargo bench -p bevy_gossypium --bench native
 ```
 
 Open the sword page, equip or stow the item, click the damage value, craft from the available ingots, and toggle the gate on the pathfinding grid. The grid recomputes a shortest route with breadth-first search. In **Field Repair**, pause the timing gauge and play the repair bell. Closing the reader exits the standalone window. The smoke check visits both pages, verifies that all four activations update the existing UI, and returns through history. It exits with failure on a load error, missing binding or timeout.

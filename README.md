@@ -49,10 +49,12 @@ gossypium init my-vault
 cd my-vault
 gossypium validate --strict
 gossypium build --format both
-gossypium serve
+gossypium build --profile wiki
+gossypium build --profile game
+gossypium serve --profile novel
 ```
 
-`init` creates a configuration and a starter vault in a new project. Compilation, validation, serving and rendering leave source files untouched. A minimal article in `content/` looks like this.
+`init` creates a starter vault and four example profiles. Each builds to its own directory under `dist/`. The default is `dist/public`. Compilation, validation, serving and rendering leave source files untouched. A minimal article in `content/` looks like this.
 
 ```markdown
 ---
@@ -100,6 +102,7 @@ cargo build --locked --workspace --all-targets --all-features
 cargo doc --locked --workspace --all-features --no-deps
 cargo bench --locked -p gossypium --bench pipeline
 cargo bench --locked -p gossypium_html --bench render
+cargo bench --locked -p bevy_gossypium --bench native
 ```
 
-The [CI workflow](.github/workflows/ci.yml) lists Linux prerequisites and checks both runtimes. Both backends exercise the [same mixed vault](fixtures/shared). Run `go test ./...` and `go vet ./...` for the retained Go baseline.
+The [CI workflow](.github/workflows/ci.yml) lists Linux prerequisites and checks both runtimes. Both backends exercise the [same mixed vault](fixtures/shared) and benchmark the [same large document](fixtures/large_document.rs). The HTML benchmark includes site and search serialization. The native benchmark replaces the Bevy UI entities for an already loaded document without font layout or a GPU. Run `go test ./...` and `go vet ./...` for the retained Go baseline.
