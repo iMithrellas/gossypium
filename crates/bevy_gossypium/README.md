@@ -188,7 +188,9 @@ cargo test -p bevy_gossypium --features markdown --all-targets
 cargo bench -p bevy_gossypium --bench native
 ```
 
-Open the sword page, equip or stow the item, click the damage value, craft from the available ingots, and toggle the gate on the pathfinding grid. The grid recomputes a shortest route with breadth-first search. In **Field Repair**, pause the timing gauge and play the repair bell. Closing the reader exits the standalone window. The smoke check visits both pages, verifies that all four activations update the existing UI, and returns through history. It exits with failure on a load error, missing binding or timeout.
+Open the sword page, equip or stow the item, click the damage value, craft from the available ingots, and toggle the gate on the pathfinding grid. The grid recomputes a shortest route with breadth-first search. In **Field Repair**, pause the timing gauge and play the repair bell. Closing the reader exits the standalone window.
+
+The smoke check opens the handbook and sword, verifies that all four activations update the existing UI and returns through history. It also checks the sword's exported equipment metadata and the exclusion of testing-only content from the catalog and search. Both raw and compiled modes use the game profile's visibility levels and metadata allowlist. The check exits with failure on a load error, missing binding, mismatched data or timeout.
 
 For raw development in a host, use `GossypiumPlugin::from_markdown(vault_path, profile)`. A worker polls for changes every half second using the incremental compiler. Invalid edits leave the last good snapshot visible and report a diagnostic through `Reader::error()`. The vault is read-only. Source mode retains compiled bodies and media in memory. Ship only a profile-filtered bundle for release builds.
 

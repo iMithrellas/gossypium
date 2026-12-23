@@ -11,8 +11,8 @@ use std::{
 
 use bevy::prelude::*;
 use bevy_gossypium::{
-    Binding, GossypiumPlugin, LinkRequested, MediaActivated, Reader, ReaderAction, ReaderTheme,
-    RenderedDocument,
+    Binding, CatalogAsset, DocumentAsset, GossypiumPlugin, LinkRequested, MediaActivated, Reader,
+    ReaderAction, ReaderTheme, RenderedDocument,
 };
 
 fn main() -> AppExit {
@@ -47,8 +47,10 @@ fn run() -> Result<AppExit, String> {
         #[cfg(feature = "markdown")]
         GossypiumPlugin::from_markdown(
             game.join("content"),
+            // Match the release policy in examples/game/gossypium.toml.
             gossypium::Profile {
                 levels: vec!["public".into(), "game".into()],
+                export_metadata: vec!["type".into(), "tags".into(), "equipment".into()],
                 ..default()
             },
         )
@@ -180,6 +182,27 @@ fn check_reader(app: &mut App) -> Result<(), String> {
         }
         wait_for(app, id)?;
         let world = app.world_mut();
+        let reader = world.resource::<Reader>();
+        let index = reader
+            .catalog_handle()
+            .and_then(|handle| world.resource::<Assets<CatalogAsset>>().get(handle))
+            .ok_or("Missing game catalog")?;
+        if index.0.documents.contains_key("balance-notes")
+            || !index.0.search("alternate damage curve").is_empty()
+        {
+            return Err("Testing-only material reached the game reader".into());
+        }
+        if id == "steel-sword" {
+            let slot = reader
+                .document_handle()
+                .and_then(|handle| world.resource::<Assets<DocumentAsset>>().get(handle))
+                .and_then(|doc| doc.0.metadata.get("equipment"))
+                .and_then(|equipment| equipment.get("slot"))
+                .and_then(|slot| slot.as_str());
+            if slot != Some("main_hand") {
+                return Err("Game profile did not export the sword's equipment slot".into());
+            }
+        }
         let root = world
             .query_filtered::<Entity, With<RenderedDocument>>()
             .single(world)
