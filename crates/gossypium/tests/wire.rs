@@ -33,6 +33,22 @@ fn load_frozen_v1_without_markdown() {
 }
 
 #[test]
+fn search_entries_must_belong_to_visible_documents_and_carry_weight() {
+    let mut index: serde_json::Value = serde_json::from_slice(INDEX).unwrap();
+    for postings in [
+        serde_json::json!({}),
+        serde_json::json!({"atlas": 0}),
+        serde_json::json!({"atlas": 1, "removed": 2}),
+    ] {
+        index["search"]["orphan"] = postings;
+        let bytes = serde_json::to_vec(&index).unwrap();
+        assert!(Manifest::from_bytes(&bytes).is_err());
+        let unchecked: Manifest = serde_json::from_slice(&bytes).unwrap();
+        assert!(unchecked.validate().is_err());
+    }
+}
+
+#[test]
 fn body_filename_must_match_declared_id() {
     let root = tempfile::tempdir().unwrap();
     std::fs::create_dir(root.path().join("documents")).unwrap();

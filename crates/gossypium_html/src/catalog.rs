@@ -1,7 +1,7 @@
 //! Build navigation once per snapshot. Interleaved groups share one branch
 //! in the index. Previous and next always follow the manifest's exact order.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use gossypium::{BUNDLE_VERSION, Bundle, DocumentInfo, Section};
 
@@ -63,32 +63,19 @@ impl<'a> Index<'a> {
 impl<'a> Catalog<'a> {
     pub fn new(bundle: &'a Bundle) -> Result<Self, String> {
         let manifest = &bundle.manifest;
-        if manifest.version != BUNDLE_VERSION {
-            return Err(format!("unsupported bundle version {}", manifest.version));
-        }
-        if manifest.order.len() != manifest.documents.len() {
-            return Err("incomplete document order".into());
-        }
+        // The entire search index is published in a separate script. Verify
+        // membership even for callers who bypass the bundle decoder.
+        manifest.validate().map_err(|error| error.to_string())?;
 
         let mut catalog = Self::default();
-        let mut routes = BTreeSet::new();
         for id in &manifest.order {
-            let info = manifest
-                .documents
-                .get(id)
-                .ok_or_else(|| format!("unknown document {id}"))?;
+            let info = &manifest.documents[id];
             let body = bundle
                 .documents
                 .get(id)
                 .ok_or_else(|| format!("missing body for {id}"))?;
-            if info.id != *id || body.id != *id || body.version != BUNDLE_VERSION {
+            if body.id != *id || body.version != BUNDLE_VERSION {
                 return Err(format!("inconsistent document or version for {id}"));
-            }
-            if info.slug.is_empty() || !info.slug.chars().all(|c| c.is_alphanumeric() || c == '-') {
-                return Err(format!("unsafe document slug for {id}"));
-            }
-            if !routes.insert((info.section, info.slug.as_str())) {
-                return Err(format!("duplicate route for {id} ({})", info.slug));
             }
             match info.section {
                 Section::Chapter => catalog.chapters.push(info),
@@ -98,7 +85,7 @@ impl<'a> Catalog<'a> {
             // Invert the graph in one pass. A link and embed from the same
             // source contribute only one backlink, just like Manifest::backlinks.
             for edge in manifest.links.get(id).into_iter().flatten() {
-                if edge.target != *id && manifest.documents.contains_key(&edge.target) {
+                if edge.target != *id {
                     let sources = catalog.backlinks.entry(&edge.target).or_default();
                     if sources.last().is_none_or(|last| last.id != *id) {
                         sources.push(info);

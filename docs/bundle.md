@@ -71,6 +71,8 @@ Each `transclusion` establishes a new local scope for headings and footnotes. It
 
 ## Verification
 
+Use `Manifest::validate` to check a catalog assembled in memory. Both the manifest decoder and the HTML renderer call it. Every term needs at least one posting, and every posting must have a positive weight and refer to a document listed in the catalog.
+
 Use `Manifest::from_bytes` for the index, then `Document::from_bytes` and `manifest.check_document(&document)` for each requested body. Compare the body's ID with the requested ID. The catalog check verifies that linked and embedded IDs exist and that the document's local attachments match its summary. The eager `Bundle::load` performs these checks for every file. The native reader repeats the check when the catalog changes.
 
 `Bundle::files` rejects extra or missing bodies, unlisted destinations and inconsistent asset inventories. `Compilation::bundle_files` also requires the media file keys to match the catalog exactly. These checks detect inconsistent output. They cannot establish who produced the files or whether two otherwise compatible revisions belong together. Distribute complete snapshots from a trusted source.

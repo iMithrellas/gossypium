@@ -288,8 +288,14 @@ fn only_safe_urls_and_catalogued_media_reach_attributes() {
         ("assets/good.png", MediaKind::Image),
         ("assets/music.ogg", MediaKind::Audio),
         ("assets/clip.mp4", MediaKind::Video),
-        ("assets/../other.png", MediaKind::Image),
     ] {
+        bundle
+            .manifest
+            .documents
+            .get_mut("one")
+            .unwrap()
+            .assets
+            .push(path.into());
         bundle.manifest.assets.insert(path.into(), kind);
     }
     let files = render(&bundle);
@@ -324,6 +330,23 @@ fn only_safe_urls_and_catalogued_media_reach_attributes() {
     }
     assert_eq!(page.matches("<img ").count(), 2);
     assert_eq!(page.matches("controls preload=").count(), 2);
+
+    // A bad body URL gets plain text, but an invalid inventory must stop
+    // publication before any files can be returned.
+    let bad = "assets/../other.png";
+    bundle
+        .manifest
+        .documents
+        .get_mut("one")
+        .unwrap()
+        .assets
+        .push(bad.into());
+    bundle.manifest.assets.insert(bad.into(), MediaKind::Image);
+    assert!(
+        Renderer::new(Theme::default())
+            .render_site(&bundle, false)
+            .is_err()
+    );
 }
 
 #[test]
@@ -560,6 +583,28 @@ fn unlisted_bodies_missing_transclusions_and_metadata_are_not_published() {
         assert!(!file(&files, path).contains("unlisted"));
     }
     assert!(file(&files, "chapters/visible/index.html").contains("an authored alias"));
+}
+
+#[test]
+fn stale_search_terms_cannot_escape_through_the_static_script() {
+    let mut bundle = Bundle::default();
+    add(&mut bundle, "visible", Section::Wiki, &[], vec![]);
+    add(
+        &mut bundle,
+        "draft",
+        Section::Wiki,
+        &[],
+        vec![text("private term")],
+    );
+    // Drop the draft and accidentally retain the old profile's search index.
+    bundle.manifest.order.pop();
+    bundle.manifest.documents.remove("draft");
+    bundle.documents.remove("draft");
+    let renderer = Renderer::new(Theme::default());
+    for live in [false, true] {
+        let error = renderer.render_site(&bundle, live).unwrap_err();
+        assert!(error.contains("search index"), "{error}");
+    }
 }
 
 #[test]

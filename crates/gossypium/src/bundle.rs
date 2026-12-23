@@ -95,7 +95,10 @@ impl Manifest {
         Ok(catalog)
     }
 
-    fn validate(&self) -> Result<(), Error> {
+    /// Check the version, routes, reading order, graph, search postings and media
+    /// inventory before using an application-constructed or edited catalog.
+    /// [`Self::from_bytes`] already does this for a decoded manifest.
+    pub fn validate(&self) -> Result<(), Error> {
         if self.version != BUNDLE_VERSION {
             return Err(Error::Version(self.version));
         }
@@ -136,13 +139,13 @@ impl Manifest {
         {
             return Err(Error::Invalid("unlisted document in link graph".into()));
         }
-        if self
-            .search
-            .0
-            .values()
-            .any(|postings| !postings.keys().all(known))
-        {
-            return Err(Error::Invalid("unlisted document in search index".into()));
+        for postings in self.search.0.values() {
+            if postings.is_empty() || postings.values().any(|&weight| weight == 0) {
+                return Err(Error::Invalid("empty or zero-weight search posting".into()));
+            }
+            if !postings.keys().all(known) {
+                return Err(Error::Invalid("unlisted document in search index".into()));
+            }
         }
         Ok(())
     }

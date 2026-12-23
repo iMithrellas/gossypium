@@ -9,12 +9,17 @@ use gossypium::{Bundle, Files};
 use gossypium_html::{Renderer, Theme};
 
 fn website(bundle: &Bundle, media: Files) -> Result<Files, String> {
+    if media.keys().ne(bundle.manifest.assets.keys()) {
+        return Err("media files do not match the publication".into());
+    }
     let renderer = Renderer::new(Theme::default());
     let mut files = renderer.render_site(bundle, false)?;
     files.extend(media);
     Ok(files)
 }
 ```
+
+The renderer calls `Manifest::validate` before generating pages or search data. A stale search index referencing a removed page causes an error. When changing a profile, compile the vault again to produce a consistent set of pages, previews, search terms and media.
 
 `Renderer::render_site(&self, bundle: &Bundle, live_reload: bool)` returns `Result<BTreeMap<String, Vec<u8>>, String>`. Check `Compilation::has_errors()` before publishing. Pass `&compilation.bundle` and `compilation.assets` from the same successful build. Replace the previous output directory as a unit so old private documents and assets cannot remain accessible. Rendering a new bundle never reuses a previous bundle’s pages or search data.
 
