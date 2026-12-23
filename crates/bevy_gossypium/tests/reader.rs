@@ -1192,7 +1192,9 @@ fn audio_starts_on_demand_decodes_real_samples_and_stops_without_a_device() {
         .resource::<Assets<AudioSource>>()
         .get(&player.0)
         .unwrap();
-    assert!(source.decoder().take(256).any(|s| s.abs() > 0.01));
+    // The short recording may start with a few milliseconds of silence.
+    let peak = source.decoder().map(f32::abs).fold(0., f32::max);
+    assert!(peak > 0.01, "expected audible samples in the decoded clip");
     action(&mut app, A::Activate(play));
     assert!(app.world().get::<AudioPlayer>(play).is_none());
     action(&mut app, A::Activate(play));
