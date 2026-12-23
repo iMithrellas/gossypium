@@ -786,8 +786,25 @@ fn shared_fixture_compiles_and_navigates_through_real_bundle_loaders() {
     loaded(&mut app, "arrival");
     assert!(contains_span(&mut app, "old forge"));
     assert!(contains_span(&mut app, "tongs"));
+    assert!(contains_span(&mut app, "copper wire"));
+    assert!(!contains_span(&mut app, "Oil the base"));
     assert!(!contains_span(&mut app, "HIDDEN"));
     let world = app.world_mut();
+    let note = world
+        .query::<&Anchor>()
+        .iter(world)
+        .find(|a| a.id == "fn-embed-1-craft")
+        .unwrap();
+    assert_eq!(note.document, "arrival");
+    assert!(
+        world
+            .query::<&ReaderButton>()
+            .iter(world)
+            .any(|button| matches!(
+                &button.0, A::Follow(LinkTarget::Document {id, heading: Some(heading)})
+                    if id == "arrival" && heading == "fn-embed-1-craft"
+            ))
+    );
     let binding = world.query::<&Binding>().single(world).unwrap();
     assert_eq!(
         (binding.name.as_str(), binding.value.as_str()),

@@ -347,7 +347,9 @@ impl Article<'_, '_, '_> {
                 }
                 S::FootnoteReference { name } => {
                     let target = LinkTarget::Document {
-                        id: document.to_owned(),
+                        // Embedded notes have names scoped to this copy and
+                        // must jump within the displayed page.
+                        id: self.reader.current().unwrap_or(document).to_owned(),
                         heading: Some(format!("fn-{name}")),
                     };
                     let mut note = self.link(style, &target, "");
@@ -562,7 +564,7 @@ impl Article<'_, '_, '_> {
                         .commands
                         .spawn((
                             Anchor {
-                                document: document.into(),
+                                document: self.reader.current().unwrap_or(document).into(),
                                 id: format!("fn-{name}"),
                             },
                             column(4.),

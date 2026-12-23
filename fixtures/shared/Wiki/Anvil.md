@@ -18,4 +18,8 @@ A hammer and a pair of tongs.
 
 A smith needs practice.[^craft]
 
+## Maintenance
+
+Oil the base after cleaning.
+
 [^craft]: Begin with a copper wire.

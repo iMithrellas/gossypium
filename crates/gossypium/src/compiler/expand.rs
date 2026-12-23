@@ -6,11 +6,50 @@ use crate::{
     plain_text,
 };
 
-fn visit(nodes: &[Node], callback: &mut impl FnMut(&Node)) {
+fn visit<'a>(nodes: &'a [Node], callback: &mut impl FnMut(&'a Node)) {
     for node in nodes {
         callback(node);
         visit(node.children(), callback);
     }
+}
+
+// A section may cite notes defined after the next heading. Carry just the
+// reachable definitions into the copy, including references between notes.
+fn section_with_notes<'a>(source: &'a [Node], selected: &'a [Node]) -> Vec<Node> {
+    let mut result = selected.to_vec();
+    let mut included = BTreeSet::new();
+    let mut pending = Vec::new();
+    visit(selected, &mut |node| match node {
+        Node::Footnote { name, .. } => {
+            included.insert(name);
+        }
+        Node::FootnoteReference { name } => pending.push(name),
+        _ => {}
+    });
+    if pending.is_empty() {
+        return result;
+    }
+    let mut definitions = BTreeMap::new();
+    visit(source, &mut |node| {
+        if let Node::Footnote { name, .. } = node {
+            definitions.insert(name, node);
+        }
+    });
+    let mut index = 0;
+    while let Some(&name) = pending.get(index) {
+        index += 1;
+        if included.insert(name)
+            && let Some(&note) = definitions.get(name)
+        {
+            result.push(note.clone());
+            visit(note.children(), &mut |node| {
+                if let Node::FootnoteReference { name } = node {
+                    pending.push(name);
+                }
+            });
+        }
+    }
+    result
 }
 
 fn section<'a>(nodes: &'a [Node], heading: Option<&str>) -> Option<&'a [Node]> {
@@ -116,7 +155,11 @@ impl Expansion<'_> {
                         )
                     })?;
                     self.embeds += 1;
-                    *children = content.to_vec();
+                    *children = if heading.is_some() {
+                        section_with_notes(source, content)
+                    } else {
+                        content.to_vec()
+                    };
                     self.stack.push(key);
                     self.fill(children, depth + 1, self.embeds)?;
                     self.stack.pop();

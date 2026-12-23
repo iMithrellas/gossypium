@@ -7,7 +7,7 @@ use pulldown_cmark::{CodeBlockKind, Event, LinkType, Tag};
 use super::{
     catalog::{Catalog, Target},
     extensions::Extensions,
-    parse::{Page, Spanned, slug},
+    parse::{Page, Spanned, slug, wiki_label},
     source::{Sources, media},
 };
 use crate::{
@@ -234,6 +234,13 @@ impl Reader<'_, '_, '_> {
         let lore = matches!(ty, LinkType::WikiLink { .. });
         let mut label = plain_text(&children);
         let dest = dest.trim();
+        // In Markdown tables the alias separator must be escaped as \|.
+        // Pulldown includes the escaping backslash in this destination.
+        let dest = if matches!(ty, LinkType::WikiLink { has_pothole: true }) {
+            dest.strip_suffix('\\').unwrap_or(dest)
+        } else {
+            dest
+        };
         if lore && label.is_empty() {
             label = dest.into();
             children.push(Node::Text {
@@ -272,16 +279,11 @@ impl Reader<'_, '_, '_> {
         // An embed has no user-visible target string. A degraded wikilink
         // keeps the authored display text, never an inferred title or path.
         let plain = || {
-            let text = if lore && label == dest {
+            let text = if matches!(ty, LinkType::WikiLink { has_pothole: false }) {
                 if embed {
                     String::new()
                 } else {
-                    let leaf = name.rsplit('/').next().unwrap_or_default();
-                    if super::source::markdown(leaf) {
-                        leaf.rsplit_once('.').map_or(leaf, |p| p.0).to_owned()
-                    } else {
-                        leaf.to_owned()
-                    }
+                    wiki_label(dest)
                 }
             } else {
                 label.clone()

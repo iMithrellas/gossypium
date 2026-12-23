@@ -1,9 +1,10 @@
 use std::{collections::BTreeSet, ops::Range, path::Path};
 
-use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd, TextMergeWithOffset};
+use percent_encoding::percent_decode_str;
+use pulldown_cmark::{Event, LinkType, Options, Parser, Tag, TagEnd, TextMergeWithOffset};
 use serde_json::Value;
 
-use super::filter::{failure, frontmatter, sections};
+use super::filter::{failure, frontmatter, plain_field, sections};
 use crate::{Diagnostic, DocumentInfo, Heading, Metadata, Profile, Section, bundle::valid_id};
 
 /// Filename and heading normalization compatible with legacy links, including Unicode text.
@@ -88,6 +89,19 @@ impl Page {
     }
 }
 
+/// A display name is independent of the destination's publication status.
+/// It must never include a vault directory, extension or heading selector.
+pub(super) fn wiki_label(destination: &str) -> String {
+    let path = destination.split('#').next().unwrap_or_default();
+    let path = percent_decode_str(path.trim()).decode_utf8_lossy();
+    let leaf = path.rsplit('/').next().unwrap_or_default();
+    if super::source::markdown(leaf) {
+        leaf.rsplit_once('.').map_or(leaf, |p| p.0).to_owned()
+    } else {
+        leaf.to_owned()
+    }
+}
+
 fn headings(events: &mut Vec<Spanned>) -> (Option<String>, Vec<Heading>) {
     let mut headings = Vec::new();
     let mut title = None;
@@ -98,8 +112,28 @@ fn headings(events: &mut Vec<Spanned>) -> (Option<String>, Vec<Heading>) {
             continue;
         };
         let mut label = String::new();
+        let mut bare_target = false;
         for (j, (part, _)) in events.iter().enumerate().skip(i + 1) {
             match part {
+                // Pulldown repeats unaliased destinations as text. Do not copy
+                // a hidden embed's path into a title, slug or outline before
+                // the profile-specific catalog is available.
+                Event::Start(Tag::Link {
+                    link_type: LinkType::WikiLink { has_pothole: false },
+                    dest_url,
+                    ..
+                }) => {
+                    label.push_str(&wiki_label(dest_url));
+                    bare_target = true;
+                }
+                Event::Start(Tag::Image {
+                    link_type: LinkType::WikiLink { has_pothole: false },
+                    ..
+                }) => {
+                    bare_target = true;
+                }
+                Event::End(TagEnd::Link | TagEnd::Image) => bare_target = false,
+                _ if bare_target => {}
                 Event::Text(text) | Event::Code(text) | Event::InlineHtml(text) => {
                     label.push_str(text)
                 }
@@ -141,6 +175,18 @@ fn summary(
     title: Option<String>,
     headings: Vec<Heading>,
 ) -> Result<DocumentInfo, Diagnostic> {
+    for key in ["title", "arc"] {
+        if field(meta, key).is_some_and(|s| !plain_field(s)) {
+            return Err(failure(
+                path,
+                2,
+                "navigation-metadata",
+                format!(
+                    "use plain text for {key}. Put links, comments and conditional sections in the body"
+                ),
+            ));
+        }
+    }
     let hash = blake3::hash(path.as_bytes()).to_hex();
     let id = match meta.get("id") {
         None => format!("doc-{}", &hash[..24]),

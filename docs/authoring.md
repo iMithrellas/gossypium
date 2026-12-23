@@ -55,7 +55,7 @@ Every `include` key must match. Any `exclude` match removes the document. Values
 
 A profile is a compilation boundary. Only pages and regions selected by that profile enter the renderer, search, preview, backlink and transclusion data. A file in the media directory alone does not make it public. A visible reference to an attachment publishes its bytes, including any embedded file metadata. Keep private media out of visible links. A file shared by a public page and a hidden page is still public.
 
-- The title, group names, slug, ID, selected heading labels and reading order are navigational data. Choose public values for these fields in published pages. Only allowlisted extra fields travel in `metadata`. The compiler drops publication controls, aliases and values containing recognized inline reference or conditional syntax.
+- The title, group names, slug, ID, selected heading labels and reading order are navigational data. Choose public values for these fields in published pages. Write `title` and `arc` as plain text. Only allowlisted extra fields travel in `metadata`. The compiler drops publication controls, aliases and values containing recognized inline reference, comment or conditional syntax, including in nested object keys.
 - An excluded destination becomes plain text with the label supplied by the author. A bare wiki link preserves the authored name. Use `[[Secret note|the old building]]` to control what the reader sees. An unlabelled hidden embed produces no body. Do not write unannounced spoilers in visible labels, titles, code samples or custom payloads.
 - Lore mode is a reading preference. It changes the appearance and interaction of links already present in the page. Put spoilers behind a profile. Serve the intended output directory only. Keep the GM directory, raw vault and local validation logs off the player host.
 - The development server keeps its last successful site after a bad edit. To withdraw material, publish a valid new snapshot or stop serving the old one.
@@ -81,7 +81,7 @@ Folders named `Story`, `Chapter` and `Chapters` at the root create chapters. So 
 | `![A recording](audio/guide.ogg)` | Embed local audio |
 | `![[lesson.webm]]` | Embed local video |
 
-Inside a wiki link the delimiter is a literal pipe. Within a Markdown table escape the delimiter according to Markdown table rules. Explicit relative paths start with `./` or `../`. Vault-absolute paths start with `/`. Prefer a full path when two folders contain the same name. Duplicate heading anchors acquire suffixes starting with `-2`. A cycle of embeds is a compilation error. Use an ordinary link for the return edge.
+Inside a wiki link the delimiter is a literal pipe. Within a Markdown table escape the delimiter according to Markdown table rules. Explicit relative paths start with `./` or `../`. Vault-absolute paths start with `/`. Prefer a full path when two folders contain the same name. Duplicate heading anchors acquire suffixes starting with `-2`. A section embed includes referenced footnotes even when their definitions appear below the next heading. A cycle of embeds is a compilation error. Use an ordinary link for the return edge.
 
 Supported local types include PNG, JPEG, GIF, APNG, WebP, AVIF, BMP, ICO, TIFF, MP3, Ogg audio, WAV, FLAC, M4A, Opus, AAC, MP4, M4V, OGV, WebM and MOV. Decoding depends on the renderer and enabled codecs. HTTP(S) links and media references remain external. Email links use `mailto:`. The compiler never fetches remote files.
 

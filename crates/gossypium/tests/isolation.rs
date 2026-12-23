@@ -220,3 +220,55 @@ HIDDEN_AFTER_QUOTE
     assert!(!text.contains("HIDDEN"), "{text}");
     assert!(result.bundle.manifest.search("hidden").is_empty());
 }
+
+#[test]
+fn suppressed_embeds_never_supply_titles_outlines_anchors_or_metadata() {
+    let source = Files::from([
+        (
+            "Guide.md".into(),
+            br#"---
+publish: true
+id: guide
+extra: "This %% HIDDEN_COMMENT %% is visible"
+detail: { "[[HIDDEN_KEY]]": "A name" }
+---
+# Guide ![[Private/HIDDEN_PICK]]
+
+## Reference ![[Private/HIDDEN_PICK]]
+
+## About [[Private/HIDDEN_PICK#HIDDEN_SUBJECT|the project]]
+
+## [[Private/Plan.md#HIDDEN_SUBJECT]]
+"#
+            .to_vec(),
+        ),
+        (
+            "Private/HIDDEN_PICK.md".into(),
+            b"---\npublish: false\n---\n# HIDDEN_BODY".to_vec(),
+        ),
+        (
+            "Private/Plan.md".into(),
+            b"---\npublish: true\nvisibility: staff\n---\n# HIDDEN_PLAN".to_vec(),
+        ),
+    ]);
+    let result = Compiler::new(Profile {
+        export_metadata: vec!["extra".into(), "detail".into()],
+        ..Profile::default()
+    })
+    .compile_sources(&source)
+    .unwrap();
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+    let summary = &result.bundle.manifest.documents["guide"];
+    assert_eq!(summary.title, "Guide");
+    assert_eq!(summary.headings[0].id, "reference");
+    assert_eq!(summary.headings[1].title, "About the project");
+    assert_eq!(summary.headings[2].title, "Plan");
+    assert!(result.bundle.documents["guide"].metadata.is_empty());
+    for (name, bytes) in result.bundle_files().unwrap() {
+        let text = String::from_utf8_lossy(&bytes).to_lowercase();
+        assert!(
+            !text.contains("private") && !text.contains("hidden"),
+            "{name} {text}"
+        );
+    }
+}

@@ -79,6 +79,14 @@ fn matches_value(value: &Value, options: &[String]) -> bool {
     }
 }
 
+// Metadata is copied without Markdown interpretation. A nested object key
+// can carry the same author-only markup as a value.
+pub(super) fn plain_field(s: &str) -> bool {
+    !["[[", "](", ":::only", "%%"]
+        .iter()
+        .any(|token| s.contains(token))
+}
+
 impl Profile {
     /// Apply document policy independently of Markdown parsing.
     pub fn allows(&self, fields: &Metadata) -> bool {
@@ -102,10 +110,8 @@ impl Profile {
     pub(super) fn exported(&self, fields: &Metadata) -> Metadata {
         fn literal(value: &Value) -> bool {
             match value {
-                Value::String(s) => !["[[", "](", ":::only"]
-                    .iter()
-                    .any(|token| s.contains(token)),
-                Value::Object(object) => object.values().all(literal),
+                Value::String(s) => plain_field(s),
+                Value::Object(object) => object.iter().all(|(k, v)| plain_field(k) && literal(v)),
                 Value::Array(array) => array.iter().all(literal),
                 _ => true,
             }
@@ -113,7 +119,12 @@ impl Profile {
         self.export_metadata
             .iter()
             .filter_map(|key| {
-                if matches!(key.as_str(), "publish" | "visibility" | "aliases" | "alias") {
+                if !plain_field(key)
+                    || matches!(
+                        key.split('.').next(),
+                        Some("publish" | "visibility" | "aliases" | "alias")
+                    )
+                {
                     return None;
                 }
                 let value = lookup(fields, key)?;

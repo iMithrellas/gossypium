@@ -546,3 +546,71 @@ fn github_flavored_links_lists_and_formatting_remain_semantic() {
         ]
     );
 }
+
+#[test]
+fn escaped_pipes_in_obsidian_tables_resolve_links_and_size_embeds() {
+    let output = compile(&[
+        (
+            "Guide.md",
+            &published(
+                "guide",
+                r#"| Place | View |
+| --- | --- |
+| [[Other#Top\|label]] | ![[map.png\|64x48]] |
+"#,
+            ),
+        ),
+        ("Other.md", &published("other", "## Top")),
+        ("map.png", "photo"),
+    ]);
+    assert_clean(&output);
+    let nodes = flattened(&output.bundle.documents["guide"].nodes);
+    assert!(nodes.iter().any(|node| matches!(node, Node::Link {
+        target: LinkTarget::Document { id, heading: Some(heading) }, children, ..
+    } if id == "other" && heading == "top" && plain_text(children) == "label")));
+    assert!(nodes.iter().any(|node| matches!(
+        node,
+        Node::Media {
+            width: Some(64),
+            height: Some(48),
+            ..
+        }
+    )));
+}
+
+#[test]
+fn section_transclusions_include_referenced_footnotes_from_outside_the_section() {
+    let output = compile(&[
+        (
+            "Guide.md",
+            &published("guide", "![[Other#Top]]\n\n![[Other#Top]]"),
+        ),
+        (
+            "Other.md",
+            &published(
+                "other",
+                "## Top\n\nHello.[^a]\n\n## Bottom\n\nNot selected.\n\n[^a]: A detail.[^b]\n\n[^b]: Another detail.\n\n[^c]: Unused.",
+            ),
+        ),
+    ]);
+    assert_clean(&output);
+    let nodes = &output.bundle.documents["guide"].nodes;
+    let text = plain_text(nodes);
+    assert_eq!(text.matches("A detail.").count(), 2);
+    assert_eq!(text.matches("Another detail.").count(), 2);
+    assert!(!text.contains("Not selected") && !text.contains("Unused"));
+    let all = flattened(nodes);
+    let names = all
+        .iter()
+        .filter_map(|node| match node {
+            Node::Footnote { name, .. } => Some(name),
+            _ => None,
+        })
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(names.len(), 4);
+    for node in all {
+        if let Node::FootnoteReference { name } = node {
+            assert!(names.contains(name));
+        }
+    }
+}

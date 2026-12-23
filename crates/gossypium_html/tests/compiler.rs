@@ -57,9 +57,15 @@ fn shared_vault_connects_story_to_lore_and_back() {
         "<strong>iron</strong>",
         r#"class="embed""#,
         "a pair of tongs",
+        "Begin with a copper wire.",
+        r##"href="#g:note-1-embed-1-craft""##,
+        r#"id="g:note-1-embed-1-craft""#,
     ] {
         assert!(arrival.contains(expected), "missing {expected}");
     }
+    // Hover data describes the entire target. Only the cited section and
+    // its footnotes should appear in the embedded article.
+    assert!(!arrival.contains("<p>Oil the base"));
     let anvil = file(&files, "wiki/anvil/index.html");
     let heading = &result.bundle.manifest.documents["anvil"].headings[0].id;
     assert!(anvil.contains(&format!(r#"id="{heading}""#)));
