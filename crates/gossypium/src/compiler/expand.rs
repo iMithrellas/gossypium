@@ -180,6 +180,32 @@ impl Expansion<'_> {
     }
 }
 
+fn preview(text: &str) -> String {
+    const LIMIT: usize = 180;
+    let mut chars = text
+        .split_whitespace()
+        .flat_map(|word| std::iter::once(' ').chain(word.chars()))
+        .skip(1);
+    let mut excerpt: String = chars.by_ref().take(LIMIT - 1).collect();
+    let Some(last) = chars.next() else {
+        return excerpt;
+    };
+    if chars.next().is_none() {
+        excerpt.push(last);
+        return excerpt;
+    }
+    // Prefer a whole word. Keep the character limit for long unbroken words
+    // and writing systems that don't use spaces.
+    if last != ' '
+        && let Some(boundary) = excerpt.rfind(' ')
+        && boundary >= excerpt.len() / 2
+    {
+        excerpt.truncate(boundary);
+    }
+    excerpt.push('…');
+    excerpt
+}
+
 pub(super) fn finish(
     output: &mut Compilation,
     paths: &BTreeMap<String, String>,
@@ -240,13 +266,7 @@ pub(super) fn finish(
             info.assets = dependencies.into_iter().collect();
             let text = plain_text(&doc.nodes);
             catalog.search.insert(id, &info.title, &text);
-            info.preview = text
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ")
-                .chars()
-                .take(180)
-                .collect();
+            info.preview = preview(&text);
         }
         output.bundle.documents.insert(id.clone(), doc);
     }
@@ -264,4 +284,24 @@ pub(super) fn finish(
             &right.title,
         ))
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::preview;
+
+    #[test]
+    fn previews_stop_at_words_and_bound_long_unicode_runs() {
+        assert_eq!(preview(" First\n\n second. "), "First second.");
+        assert_eq!(preview(&"章".repeat(180)), "章".repeat(180));
+        assert_eq!(preview(&"章".repeat(181)), format!("{}…", "章".repeat(179)));
+        assert_eq!(
+            preview(&"bell ".repeat(40)),
+            format!("{}bell…", "bell ".repeat(35))
+        );
+        assert_eq!(
+            preview(&"bells ".repeat(40)),
+            format!("{}bells…", "bells ".repeat(29))
+        );
+    }
 }

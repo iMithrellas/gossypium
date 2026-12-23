@@ -6,7 +6,7 @@ use std::{collections::BTreeMap, fmt::Write};
 use gossypium::{Bundle, DocumentInfo, Files, Manifest, Section};
 
 use crate::{
-    Renderer,
+    Page, Renderer,
     catalog::{Catalog, Index},
     html::{escape_html as esc, preview, route, section_name, section_path},
     navigation, prose,
@@ -34,12 +34,18 @@ pub(crate) fn render(
         renderer,
         bundle,
         live_reload,
+        chapters: !catalog.chapters.pages.is_empty(),
+        wiki: !catalog.wiki.pages.is_empty(),
     };
     let mut files = Files::new();
     let mut css = include_str!("app.css").to_owned();
     css.push('\n');
     css.push_str(&renderer.theme.css);
     files.insert("static/app.css".into(), css.into_bytes());
+    files.insert(
+        "static/cotton.svg".into(),
+        include_bytes!("cotton.svg").to_vec(),
+    );
     files.insert("static/app.js".into(), include_bytes!("app.js").to_vec());
     files.insert("static/search.js".into(), search_data(&bundle.manifest)?);
 
@@ -73,13 +79,17 @@ struct Site<'a> {
     renderer: &'a Renderer,
     bundle: &'a Bundle,
     live_reload: bool,
+    chapters: bool,
+    wiki: bool,
 }
 
 impl Site<'_> {
     fn shell(&self, section: Section, title: &str, root: &str, is_index: bool) -> String {
         let theme = &self.renderer.theme;
-        let current = |area| {
-            if area != section {
+        let current = |area, populated: bool| {
+            if area != section && !populated && (self.chapters || self.wiki) {
+                " hidden"
+            } else if area != section {
                 ""
             } else if is_index {
                 r#" aria-current="page""#
@@ -93,8 +103,8 @@ impl Site<'_> {
             title = esc(title),
             brand = esc(&theme.title),
             root = root,
-            chapters = current(Section::Chapter),
-            wiki = current(Section::Wiki),
+            chapters = current(Section::Chapter, self.chapters),
+            wiki = current(Section::Wiki, self.wiki),
             lore = if theme.lore { LORE } else { "" },
             reload = if self.live_reload { RELOAD } else { "" },
         )
@@ -103,6 +113,7 @@ impl Site<'_> {
     fn index(&self, section: Section, index: &Index<'_>, root: &str) -> Vec<u8> {
         let name = section_name(section);
         let mut out = self.shell(section, name, root, true);
+        let start = out.len();
         let heading = match section {
             Section::Chapter => "Table of contents",
             Section::Wiki => "Reference",
@@ -133,14 +144,14 @@ impl Site<'_> {
             navigation::directory(&mut out, index, section);
         }
         out.push_str("</section>\n");
-        out.push_str(END);
-        out.into_bytes()
+        self.finish(Page::Index(section), out, start)
     }
 
     fn document(&self, index: &Index<'_>, position: usize, backlinks: &[&DocumentInfo]) -> Vec<u8> {
         let info = index.pages[position];
         let body = &self.bundle.documents[&info.id];
         let mut out = self.shell(info.section, &info.title, "../../", false);
+        let start = out.len();
         write!(
             out,
             r#"<article class="page {}" data-document-id="{}" aria-labelledby="g:title"><header class="page-heading">"#,
@@ -184,6 +195,22 @@ impl Site<'_> {
         navigation::pager(&mut out, index, position);
         out.push_str(r##"<a class="to-top" href="#g:main">Back to top <span aria-hidden="true">↑</span></a>"##);
         out.push_str("</footer></article>\n");
+        self.finish(
+            Page::Document {
+                info,
+                document: body,
+            },
+            out,
+            start,
+        )
+    }
+
+    fn finish(&self, page: Page<'_>, mut out: String, start: usize) -> Vec<u8> {
+        if let Some(layout) = &self.renderer.layout {
+            let content = layout(page, &out[start..]);
+            out.truncate(start);
+            out.push_str(&content);
+        }
         out.push_str(END);
         out.into_bytes()
     }

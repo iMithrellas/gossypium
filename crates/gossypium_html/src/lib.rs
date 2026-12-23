@@ -12,7 +12,7 @@ mod site;
 
 use std::collections::BTreeMap;
 
-use gossypium::{Bundle, Manifest, Section};
+use gossypium::{Bundle, Document, DocumentInfo, Manifest, Section};
 pub use html::escape_html;
 
 /// Site-wide settings. CSS and registered renderers come from a trusted host.
@@ -41,11 +41,23 @@ impl Default for Theme {
 }
 
 type NodeRenderer = Box<dyn Fn(&str) -> String + Send + Sync>;
+type Layout = Box<dyn Fn(Page<'_>, &str) -> String + Send + Sync>;
+
+/// Profile-filtered data available when customizing the main page layout.
+#[derive(Clone, Copy, Debug)]
+pub enum Page<'a> {
+    Index(Section),
+    Document {
+        info: &'a DocumentInfo,
+        document: &'a Document,
+    },
+}
 
 /// A reusable renderer. No bundle state is retained between publications.
 pub struct Renderer {
     theme: Theme,
     extensions: BTreeMap<String, NodeRenderer>,
+    layout: Option<Layout>,
 }
 
 impl Renderer {
@@ -53,7 +65,31 @@ impl Renderer {
         Self {
             theme,
             extensions: BTreeMap::new(),
+            layout: None,
         }
+    }
+
+    /// Customize the contents of `<main>` while keeping the page shell,
+    /// scripts and publication routes. The callback receives the selected page
+    /// and its rendered HTML and returns trusted HTML. Escape additional text
+    /// with [`escape_html`].
+    ///
+    /// ```
+    /// use gossypium_html::{Page, Renderer, Theme, escape_html};
+    /// let mut site = Renderer::new(Theme::default());
+    /// site.set_layout(|page, html| match page {
+    ///     Page::Index(_) => format!("<p>Choose an entry below.</p>{html}"),
+    ///     Page::Document { info, .. } => format!(
+    ///         "<div class=\"reading-room\" data-page=\"{}\">{html}</div>",
+    ///         escape_html(&info.id)
+    ///     ),
+    /// });
+    /// ```
+    pub fn set_layout(
+        &mut self,
+        render: impl Fn(Page<'_>, &str) -> String + Send + Sync + 'static,
+    ) {
+        self.layout = Some(Box::new(render));
     }
 
     /// Select the landing page for both static and HTTP publications. A vault

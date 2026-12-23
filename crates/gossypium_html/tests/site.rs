@@ -150,6 +150,34 @@ fn interleaved_groups_share_an_index_branch_without_reordering_the_pager() {
 }
 
 #[test]
+fn custom_layout_can_wrap_a_page_and_use_published_metadata() {
+    use gossypium_html::Page;
+    let mut bundle = Bundle::default();
+    add(&mut bundle, "harbour", Section::Wiki, &[], vec![]);
+    bundle
+        .documents
+        .get_mut("harbour")
+        .unwrap()
+        .metadata
+        .insert("category".into(), "Fish & ships".into());
+    let mut renderer = Renderer::new(Theme::default());
+    renderer.set_layout(|page, body| match page {
+        Page::Index(_) => format!("<p>Directory</p>{body}"),
+        Page::Document { document, .. } => format!(
+            "<section><h2>{}</h2>{body}</section>",
+            escape_html(document.metadata["category"].as_str().unwrap())
+        ),
+    });
+    let files = renderer.render_site(&bundle, true).unwrap();
+    assert!(file(&files, "index.html").contains("<p>Directory</p><section"));
+    let article = file(&files, "wiki/harbour/index.html");
+    assert!(article.contains("<section><h2>Fish &amp; ships</h2><article"));
+    assert!(article.contains("/_events/content"));
+    assert!(article.contains(r#"href="/chapters" hidden"#));
+    assert!(article.contains(r#"href="../../static/cotton.svg""#));
+}
+
+#[test]
 fn theme_layout_extensions_and_lore_are_host_options() {
     let mut bundle = Bundle::default();
     add(

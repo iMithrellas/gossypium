@@ -5,7 +5,10 @@ profile = "novel"
 title = "Small Hours at Sea"
 layout = "reader"
 lore = true
-css = ":root { --accent: #c38956; }"
+css = """
+:root[data-scheme="light"] { --accent: #8d4720; }
+:root[data-scheme="dark"] { --accent: #edb887; }
+"""
 
 [profiles.novel]
 output = "dist/novel"

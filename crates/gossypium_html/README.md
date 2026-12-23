@@ -23,7 +23,7 @@ fn website(bundle: &Bundle, media: Files) -> Result<Files, String> {
 | `index.html` | Chapters in the reader layout or wiki in the wiki layout. A lone nonempty section takes precedence. |
 | `chapters/index.html`, `wiki/index.html` | Nested indexes in manifest order, with the first chapter group shown as the arc |
 | `chapters/<slug>/index.html`, `wiki/<slug>/index.html` | Document, outline, breadcrumbs, backlinks and adjacent pages in the same section |
-| `static/app.css`, `static/app.js` | Local styles and reading controls |
+| `static/app.css`, `static/app.js`, `static/cotton.svg` | Local styles, reading controls and site icon |
 | `static/search.js` | Published term weights and page summaries, loaded when search opens |
 | `assets/…` | Media supplied separately by the caller |
 
@@ -60,6 +60,21 @@ let renderer = Renderer::new(theme);
 The default theme uses the name **Gossypium**, the centered `reader` layout, empty additional CSS and a lore toggle. The `wiki` layout adds a side rail on wide screens and collapsible navigation on smaller screens. Both layouts render both sections. Unknown layouts return an error. Set `lore: false` to make lore links ordinary links and omit the control. Lore is a reading preference. Apply publication and access policy before rendering.
 
 `Theme::css` is trusted CSS appended to the built-in stylesheet. Customize `--paper`, `--panel`, `--wash`, `--ink`, `--muted`, `--rule`, `--accent`, `--sage`, `--text`, `--display`, `--ui`, `--measure`, `--prose-size` and `--leading`. The document root exposes `data-layout` and, with scripts enabled, `data-scheme`. Check contrast in each scheme.
+
+For application-specific page structure, `Renderer::set_layout` supplies the filtered page and the default contents of `<main>`. The host returns trusted HTML for that region. The surrounding shell keeps navigation, search and live reload intact. The document case includes only metadata exported to the selected profile.
+
+```rust
+use gossypium_html::{Page, Renderer, Theme, escape_html};
+
+let mut renderer = Renderer::new(Theme::default());
+renderer.set_layout(|page, html| match page {
+    Page::Index(_) => format!("<p>Choose an entry below.</p>{html}"),
+    Page::Document { info, .. } => format!(
+        r#"<div class="reading-room" data-page="{}">{html}</div>"#,
+        escape_html(&info.id)
+    ),
+});
+```
 
 ## Semantic extensions
 
