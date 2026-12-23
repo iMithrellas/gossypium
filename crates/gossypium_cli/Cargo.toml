@@ -1,0 +1,25 @@
+[package]
+name = "gossypium_cli"
+description = "Validate, compile, publish and serve Gossypium vaults"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "gossypium"
+path = "src/main.rs"
+
+[dependencies]
+gossypium = { workspace = true, features = ["compiler"] }
+gossypium_html.workspace = true
+gossypium_server.workspace = true
+anyhow = "1"
+clap = { version = "4.6", features = ["derive"] }
+serde.workspace = true
+tempfile.workspace = true
+tokio = { version = "1", features = ["macros", "net", "rt", "signal"] }
+toml = { version = "1", default-features = false, features = ["std", "parse", "serde"] }
+
+[target.'cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))'.dependencies]
+rustix = { version = "1.1", features = ["fs"] }

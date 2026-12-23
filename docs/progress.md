@@ -9,11 +9,14 @@
 - Exercised round trips, Go behavior, edits, cycles and exclusion in the first core integration suite. Changes to private content alone leave published bytes unchanged in the isolation fixture.
 - Added working example vaults for a novel, a tabletop campaign and a game. Compiler tests cover all three, including separate player and GM builds.
 - Documented the wire format and exercised its independent reader with default features disabled. The API examples are doctests. Criterion runs cover parsing, indexing, compilation, queries and edits.
+- Integrated the HTML renderer, CLI, HTTP server and Bevy plugin from separate worktrees. Both renderers use the same compiled fixture.
+- Built all six example profiles in strict mode. The game publication opened in Bevy both with a bundle and with raw Markdown. The headless example verifies live item, stat, recipe and scene updates in place.
+- Tested the native window with a software Vulkan adapter on an isolated X server. Verified hover, navigation, history, crafting, wheel scrolling, search and narrow-window toolbar layout.
+- Verified the all-feature workspace tests, build, formatting, Clippy, API docs, parser-free reader tests, dependency tree and large-document rendering benchmark locally.
 
 ## In progress
 
-- Independent Bevy, HTML and server/CLI worktrees. Parent checkout owns the compiler, integration builds, examples and CI.
-- Cross-backend fixtures, benchmark checks and manual end-to-end verification.
+- Further edge-case tests for publication isolation and live updates, and verification from an external game project.
 
 ## Decisions and known limits under review
 

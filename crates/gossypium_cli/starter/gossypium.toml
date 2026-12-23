@@ -1,0 +1,15 @@
+content = "content"
+output = "dist"
+profile = "public"
+format = "html"
+addr = "127.0.0.1:8080"
+strict = false
+
+[site]
+title = "Gossypium"
+layout = "reader"
+lore = true
+
+[profiles.public]
+levels = ["public"]
+require_publish = true

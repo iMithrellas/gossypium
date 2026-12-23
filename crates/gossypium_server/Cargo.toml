@@ -1,0 +1,22 @@
+[package]
+name = "gossypium_server"
+description = "Serve compiled Gossypium websites and reload changed vaults"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+gossypium = { workspace = true, features = ["compiler"] }
+gossypium_html.workspace = true
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
+futures-util = { version = "0.3", default-features = false }
+mime_guess = { version = "2", default-features = false }
+percent-encoding = "2.3"
+thiserror.workspace = true
+tokio = { version = "1", features = ["macros", "net", "rt", "sync", "time"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+tower = { version = "0.5", features = ["util"] }
+tokio = { version = "1", features = ["io-util"] }

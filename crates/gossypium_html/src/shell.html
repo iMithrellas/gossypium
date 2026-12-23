@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en" data-layout="{layout}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>{title} · {brand}</title>
+  <link rel="stylesheet" href="{root}static/app.css">
+  <script defer src="{root}static/app.js"></script>
+  {reload}
+</head>
+<body>
+  <a class="skip" href="#g:main">Skip to content</a>
+  <header class="masthead">
+    <div class="bar">
+      <a class="brand" href="/">
+        <svg class="cotton" width="32" height="36" viewBox="0 0 32 36" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M7 20C-2 17 2 6 9 9C10 0 22 0 23 9C30 6 34 17 25 20M9 9Q14 11 13 19M23 9Q18 11 19 19"/>
+          <path d="M16 26C9 26 5 21 3 17Q11 18 16 22Q21 18 29 17C27 21 23 26 16 26ZM16 22Q15 29 20 34"/>
+        </svg>
+        <span>{brand}</span>
+      </a>
+      <nav class="sections" aria-label="Sections">
+        <a href="/chapters"{chapters}>Chapters</a>
+        <a href="/wiki"{wiki}>Wiki</a>
+      </nav>
+      <div class="tools">
+        <button type="button" data-action="search" aria-label="Search" aria-keyshortcuts="/" aria-haspopup="dialog" aria-controls="g:search" hidden>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/>
+          </svg>
+          <span>Search</span><kbd>/</kbd>
+        </button>
+        {lore}
+        <button type="button" data-action="scheme" aria-label="Dark mode" aria-pressed="false" title="Dark mode" hidden>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path class="moon" d="M20 15.5A9 9 0 0 1 8.5 4 9 9 0 1 0 20 15.5Z"/>
+            <g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+  <dialog id="g:search" aria-labelledby="g:search-label">
+    <form method="dialog">
+      <label id="g:search-label" for="g:query">Search</label>
+      <button type="submit">Close</button>
+    </form>
+    <input id="g:query" type="search" autocomplete="off" placeholder="Search chapters and wiki" aria-controls="g:results" autofocus>
+    <p id="g:status" role="status"></p>
+    <ol id="g:results"></ol>
+    <button id="g:more" type="button" aria-controls="g:results" hidden>Show more results</button>
+  </dialog>
+  <main id="g:main" tabindex="-1">

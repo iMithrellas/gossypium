@@ -1,0 +1,58 @@
+name: Workspace
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_BUILD_JOBS: "2"
+  RUST_TEST_THREADS: "2"
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install native UI build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends g++ pkg-config libx11-dev libxkbcommon-x11-0 libudev-dev
+      - name: Load the repository toolchain
+        run: rustup show active-toolchain
+      - run: cargo fmt --all --check
+      - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - run: cargo test --locked --workspace --all-features
+      - run: cargo build --locked --workspace --all-targets --all-features
+      - name: Verify the parser-free runtime
+        run: |
+          cargo test --locked -p gossypium --no-default-features --test wire
+          cargo test --locked -p bevy_gossypium --no-default-features
+          cargo tree --locked -p bevy_gossypium --no-default-features -e normal > runtime-dependencies.txt
+          if grep -E 'pulldown-cmark|serde-saphyr|gossypium_html|gossypium_server' runtime-dependencies.txt; then
+            exit 1
+          fi
+      - name: Publish and open one vault in both backends
+        run: |
+          cargo run --locked -p gossypium_cli -- build --config examples/game/gossypium.toml --profile game --strict
+          test -s examples/game/dist/game/index.html
+          test -s examples/game/dist/game/index.gossypium
+          cargo run --locked -p bevy_gossypium --example standalone -- --smoke
+      - name: Build API documentation
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --locked --workspace --all-features --no-deps
+
+  go-baseline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: go test ./...
+      - run: go vet ./...

@@ -1,0 +1,1001 @@
+//! Exercise the real Bevy asset server, message schedules, hierarchy, observers,
+//! and native UI components without requiring a graphics device or a window.
+use std::{
+    fs,
+    path::Path,
+    time::{Duration, Instant},
+};
+
+use bevy::{
+    camera::NormalizedRenderTarget,
+    input::{
+        ButtonState,
+        keyboard::{Key, KeyboardInput},
+    },
+    picking::{
+        backend::HitData,
+        pointer::{Location, PointerId},
+    },
+    prelude::*,
+};
+use bevy_gossypium::{
+    Anchor, Binding, BindingActivated, CatalogAsset, DocumentAsset, GossypiumPlugin, Group,
+    LinkRequested, MediaActivated, MediaSource, Reader, ReaderAction as A, ReaderAppExt,
+    ReaderButton, ReaderControls, ReaderMedia, ReaderSet, ReaderTheme, ReaderViewport,
+    RenderedDocument,
+};
+use gossypium::{
+    Alignment, BUNDLE_VERSION, Bundle as Book, Document, DocumentInfo, Heading, LinkTarget,
+    MANIFEST_PATH, MediaKind, Node as S, Relation, RelationKind, Section, document_path,
+};
+use tempfile::TempDir;
+
+fn text(value: &str) -> S {
+    S::Text { text: value.into() }
+}
+
+fn custom(name: &str) -> S {
+    S::Custom {
+        name: name.into(),
+        value: "heat".into(),
+    }
+}
+
+fn media(source: &str, media: MediaKind) -> S {
+    S::Media {
+        source: source.into(),
+        media,
+        alt: "Illustration".into(),
+        title: "Work in progress".into(),
+        width: Some(32),
+        height: None,
+    }
+}
+
+fn sample() -> Book {
+    let mut book = Book::default();
+    let a = vec![
+        S::Heading {
+            level: 1,
+            id: "alpha".into(),
+            children: vec![text("Alpha")],
+        },
+        S::Paragraph {
+            children: vec![
+                text("Visit "),
+                S::Link {
+                    target: LinkTarget::Document {
+                        id: "beta".into(),
+                        heading: Some("tools".into()),
+                    },
+                    title: String::new(),
+                    lore: true,
+                    children: vec![text("the forge")],
+                },
+                text(". Heat: "),
+                custom("meter"),
+            ],
+        },
+        S::Paragraph {
+            children: vec![text("Before"), custom("widget"), text("After")],
+        },
+        S::Callout {
+            label: "tip".into(),
+            title: "Details".into(),
+            fold: Some(false),
+            children: vec![S::Heading {
+                level: 2,
+                id: "inside".into(),
+                children: vec![text("Inside")],
+            }],
+        },
+        S::Table {
+            alignments: vec![Alignment::Right],
+            children: vec![
+                S::TableHead {
+                    children: vec![S::TableCell {
+                        children: vec![text("Quantity")],
+                    }],
+                },
+                S::TableRow {
+                    children: vec![S::TableCell {
+                        children: vec![text("42")],
+                    }],
+                },
+            ],
+        },
+    ];
+    let b = vec![
+        S::Heading {
+            level: 2,
+            id: "tools".into(),
+            children: vec![text("Tools")],
+        },
+        S::Paragraph {
+            children: vec![media("assets/pixel.png", MediaKind::Image)],
+        },
+        S::Paragraph {
+            children: vec![text("Inline "), media("assets/pixel.png", MediaKind::Image)],
+        },
+        media("assets/bell.ogg", MediaKind::Audio),
+        media("https://example.invalid/film.mp4", MediaKind::Video),
+    ];
+    for (id, title, nodes) in [("alpha", "Alpha", a), ("beta", "Beta", b)] {
+        book.manifest.order.push(id.into());
+        book.manifest.documents.insert(
+            id.into(),
+            DocumentInfo {
+                id: id.into(),
+                title: title.into(),
+                slug: id.into(),
+                section: Section::Wiki,
+                groups: vec!["Manual".into(), "Workshop".into()],
+                order: 0,
+                preview: format!("{title} preview"),
+                headings: if id == "beta" {
+                    vec![Heading {
+                        level: 2,
+                        id: "tools".into(),
+                        title: "Tools".into(),
+                    }]
+                } else {
+                    vec![]
+                },
+                assets: if id == "beta" {
+                    vec!["assets/pixel.png".into(), "assets/bell.ogg".into()]
+                } else {
+                    vec![]
+                },
+            },
+        );
+        book.manifest.search.insert(id, title, "forge");
+        book.documents.insert(
+            id.into(),
+            Document {
+                version: BUNDLE_VERSION,
+                id: id.into(),
+                nodes,
+                metadata: default(),
+            },
+        );
+    }
+    book.manifest.links.insert(
+        "alpha".into(),
+        vec![Relation {
+            target: "beta".into(),
+            kind: RelationKind::Link,
+        }],
+    );
+    book.manifest
+        .assets
+        .insert("assets/pixel.png".into(), MediaKind::Image);
+    book.manifest
+        .assets
+        .insert("assets/bell.ogg".into(), MediaKind::Audio);
+    book
+}
+
+fn write(root: &Path, files: gossypium::Files) {
+    for (path, data) in files {
+        let path = root.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, data).unwrap();
+    }
+}
+
+fn headless(root: &Path, plugin: GossypiumPlugin) -> App {
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        AssetPlugin {
+            file_path: root.to_string_lossy().into_owned(),
+            watch_for_changes_override: Some(false),
+            ..default()
+        },
+        plugin,
+    ));
+    app.finish();
+    app.cleanup();
+    app
+}
+
+fn setup(open: bool) -> (TempDir, App) {
+    // A one-pixel PNG. Audio deliberately has no file, as only the host may load it.
+    let mut files = sample().files().unwrap();
+    files.insert(
+        "assets/pixel.png".into(),
+        vec![
+            137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1,
+            8, 4, 0, 0, 0, 181, 28, 12, 2, 0, 0, 0, 11, 73, 68, 65, 84, 120, 218, 99, 100, 248, 15,
+            0, 1, 5, 1, 1, 39, 24, 227, 102, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+        ],
+    );
+    let root = tempfile::tempdir().unwrap();
+    write(&root.path().join("manual"), files);
+    let plugin = GossypiumPlugin::new("manual/index.gossypium").initially_open(open);
+    let app = headless(root.path(), plugin);
+    (root, app)
+}
+
+fn reader(app: &App) -> &Reader {
+    app.world().resource::<Reader>()
+}
+
+fn until(app: &mut App, mut ready: impl FnMut(&mut App) -> bool) {
+    let limit = Instant::now() + Duration::from_secs(10);
+    loop {
+        app.update();
+        if ready(app) {
+            break;
+        }
+        assert!(
+            Instant::now() < limit,
+            "reader timeout, current={:?}, error={:?}",
+            reader(app).current(),
+            reader(app).error()
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+fn loaded(app: &mut App, id: &str) {
+    until(app, |app| {
+        reader(app).document_ready() && reader(app).current() == Some(id)
+    });
+    assert_eq!(reader(app).error(), None);
+}
+
+fn action(app: &mut App, action: A) {
+    app.world_mut().write_message(action);
+    app.update();
+}
+
+fn article(app: &mut App) -> Entity {
+    let world = app.world_mut();
+    world
+        .query_filtered::<Entity, With<RenderedDocument>>()
+        .single(world)
+        .unwrap()
+}
+
+fn pointer() -> Pointer {
+    Pointer::new(
+        PointerId::Mouse,
+        Location {
+            target: NormalizedRenderTarget::None {
+                width: 800,
+                height: 600,
+            },
+            position: Vec2::ZERO,
+        },
+    )
+}
+
+fn hit() -> HitData {
+    HitData::new(Entity::PLACEHOLDER, 0., None, None)
+}
+
+fn click(app: &mut App, entity: Entity, button: PointerButton) {
+    app.world_mut().trigger(PointerClick {
+        entity,
+        button,
+        pointer: pointer(),
+        hit: hit(),
+        count: 1,
+        duration: Duration::ZERO,
+    });
+    app.update();
+}
+
+fn key(app: &mut App, key_code: KeyCode, text: &str) {
+    app.world_mut().write_message(KeyboardInput {
+        key_code,
+        logical_key: Key::Character(text.into()),
+        text: Some(text.into()),
+        state: ButtonState::Pressed,
+        repeat: false,
+        window: Entity::PLACEHOLDER,
+    });
+}
+
+#[derive(Resource)]
+struct Heat(u32);
+
+#[derive(Component)]
+struct Gauge;
+
+#[test]
+fn loading_is_lazy_and_live_bindings_update_in_place() {
+    let (_root, mut app) = setup(false);
+    app.insert_resource(Heat(11))
+        .register_inline("meter", |_, element| {
+            element.insert(Gauge);
+        })
+        .provide_text::<Heat>("meter", |data, binding| {
+            format!("{}={}", binding.value, data.0)
+        })
+        .register_block("widget", |_, element| {
+            element.with_child(Text::new("Host UI"));
+        })
+        .add_observer(|event: On<BindingActivated>, mut heat: ResMut<Heat>| {
+            if event.binding.name == "meter" {
+                heat.0 += 1;
+            }
+        });
+    until(&mut app, |app| reader(app).catalog_ready());
+    assert_eq!(reader(&app).current(), Some("alpha"));
+    assert!(reader(&app).document_handle().is_none());
+    assert!(app.world().resource::<Assets<DocumentAsset>>().is_empty());
+    action(&mut app, A::Open("../../outside".into()));
+    assert!(!reader(&app).is_open());
+    action(&mut app, A::Toggle);
+    loaded(&mut app, "alpha");
+    let server = app.world().resource::<AssetServer>();
+    assert!(
+        server
+            .get_handle::<DocumentAsset>("manual/documents/beta.gdoc")
+            .is_none()
+    );
+    assert!(
+        server
+            .get_handle::<Image>("manual/assets/pixel.png")
+            .is_none()
+    );
+
+    let root = article(&mut app);
+    let world = app.world_mut();
+    let meter = world
+        .query_filtered::<Entity, With<Gauge>>()
+        .single(world)
+        .unwrap();
+    assert_eq!(world.get::<TextSpan>(meter).unwrap().0, "heat=11");
+    let (widget, children) = world
+        .query::<(&Binding, &Children)>()
+        .iter(world)
+        .find(|(binding, _)| binding.name == "widget")
+        .unwrap();
+    assert_eq!(widget.value, "heat");
+    assert_eq!(world.get::<Text>(children[0]).unwrap().0, "Host UI");
+
+    click(&mut app, meter, PointerButton::Primary);
+    assert_eq!(app.world().get::<TextSpan>(meter).unwrap().0, "heat=12");
+    app.world_mut().resource_mut::<Heat>().0 = 91;
+    app.update();
+    assert_eq!(app.world().get::<TextSpan>(meter).unwrap().0, "heat=91");
+    action(&mut app, A::Search("for".into()));
+    assert_eq!(reader(&app).results(), ["alpha", "beta"]);
+    action(&mut app, A::Dismiss);
+    assert_eq!(article(&mut app), root);
+    action(&mut app, A::Next);
+    loaded(&mut app, "beta");
+    assert!(app.world().get::<Gauge>(meter).is_none());
+    action(&mut app, A::Back);
+    loaded(&mut app, "alpha");
+    let world = app.world_mut();
+    assert_eq!(
+        world
+            .query_filtered::<&TextSpan, With<Gauge>>()
+            .single(world)
+            .unwrap()
+            .0,
+        "heat=91"
+    );
+}
+
+fn lore_span(app: &mut App) -> Option<Entity> {
+    let world = app.world_mut();
+    world
+        .query_filtered::<(Entity, &TextSpan), With<ReaderButton>>()
+        .iter(world)
+        .find_map(|(entity, text)| (text.0 == "the forge").then_some(entity))
+}
+
+#[test]
+fn lore_previews_pointer_controls_and_history_share_the_same_state() {
+    let (_root, mut app) = setup(true);
+    loaded(&mut app, "alpha");
+    assert!(lore_span(&mut app).is_none());
+    action(&mut app, A::ToggleLore);
+    let link = lore_span(&mut app).unwrap();
+    let root = article(&mut app);
+    app.world_mut().trigger(PointerOver {
+        entity: link,
+        pointer: pointer(),
+        hit: hit(),
+    });
+    app.update();
+    assert!(reader(&app).preview().unwrap().contains("Beta preview"));
+    assert_eq!(article(&mut app), root);
+    assert!(
+        app.world()
+            .resource::<AssetServer>()
+            .get_handle::<DocumentAsset>("manual/documents/beta.gdoc")
+            .is_none()
+    );
+    app.world_mut().trigger(PointerOut {
+        entity: link,
+        pointer: pointer(),
+        hit: hit(),
+    });
+    assert!(reader(&app).preview().is_none());
+
+    app.world_mut().resource_mut::<ReaderControls>().activate = Some(PointerButton::Middle);
+    click(&mut app, link, PointerButton::Primary);
+    assert_eq!(reader(&app).current(), Some("alpha"));
+    click(&mut app, link, PointerButton::Middle);
+    loaded(&mut app, "beta");
+    assert_eq!(reader(&app).heading(), Some("tools"));
+    assert!(reader(&app).can_go_back());
+    action(&mut app, A::Back);
+    loaded(&mut app, "alpha");
+    assert!(reader(&app).can_go_forward());
+    action(&mut app, A::Forward);
+    loaded(&mut app, "beta");
+    action(&mut app, A::Previous);
+    loaded(&mut app, "alpha");
+    assert!(!reader(&app).can_go_forward());
+}
+
+#[test]
+fn keyboard_search_selects_ranked_results_and_honors_an_overridden_shortcut() {
+    let (_root, mut app) = setup(true);
+    loaded(&mut app, "alpha");
+    {
+        let mut keys = app.world_mut().resource_mut::<ReaderControls>();
+        keys.shortcuts.remove(&KeyCode::Slash);
+        keys.shortcuts.insert(KeyCode::F3, A::StartSearch);
+    }
+    key(&mut app, KeyCode::Slash, "/");
+    app.update();
+    assert!(!reader(&app).is_searching());
+    key(&mut app, KeyCode::F3, "");
+    key(&mut app, KeyCode::KeyF, "f");
+    key(&mut app, KeyCode::KeyO, "o");
+    key(&mut app, KeyCode::KeyR, "r");
+    key(&mut app, KeyCode::KeyL, "l");
+    key(&mut app, KeyCode::Backspace, "");
+    app.update();
+    assert!(!reader(&app).lore_enabled());
+    assert_eq!(reader(&app).query(), "for");
+    assert_eq!(reader(&app).selected_result(), Some("alpha"));
+    key(&mut app, KeyCode::ArrowDown, "");
+    key(&mut app, KeyCode::Enter, "");
+    loaded(&mut app, "beta");
+    assert!(!reader(&app).is_searching());
+    let group = Group {
+        section: Section::Wiki,
+        path: vec!["Manual".into()],
+    };
+    action(&mut app, A::ToggleGroup(group.clone()));
+    assert!(reader(&app).is_collapsed(&group));
+    let world = app.world_mut();
+    assert!(
+        !world
+            .query::<&ReaderButton>()
+            .iter(world)
+            .any(|button| button.0 == A::Open("beta".into()))
+    );
+    action(&mut app, A::ToggleGroup(group.clone()));
+    assert!(!reader(&app).is_collapsed(&group));
+    action(&mut app, A::Dismiss);
+    key(&mut app, KeyCode::ArrowLeft, "");
+    app.update();
+    assert!(!reader(&app).is_open());
+    assert_eq!(reader(&app).current(), Some("beta"));
+    key(&mut app, KeyCode::F1, "");
+    app.update();
+    assert!(reader(&app).is_open());
+}
+
+#[test]
+fn folded_anchors_native_tables_theme_and_scaled_scroll() {
+    let (_root, mut app) = setup(true);
+    loaded(&mut app, "alpha");
+    let world = app.world_mut();
+    let fold = world
+        .query::<&ReaderButton>()
+        .iter(world)
+        .find_map(|button| match button.0 {
+            A::ToggleFold(entity) => Some(entity),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(world.get::<Node>(fold).unwrap().display, Display::None);
+    let anchor = world
+        .query::<(Entity, &Anchor)>()
+        .iter(world)
+        .find_map(|(entity, anchor)| (anchor.id == "inside").then_some(entity))
+        .unwrap();
+    let span_parent = world
+        .query::<(&TextSpan, &ChildOf)>()
+        .iter(world)
+        .find_map(|(span, parent)| (span.0 == "42").then_some(parent.parent()))
+        .unwrap();
+    assert_eq!(
+        world.get::<TextLayout>(span_parent).unwrap().justify,
+        Justify::Right
+    );
+
+    // Supply resolved layout coordinates without installing a render backend.
+    let view = world
+        .query::<(Entity, &ReaderViewport)>()
+        .iter(world)
+        .find_map(|(entity, kind)| (*kind == ReaderViewport::Article).then_some(entity))
+        .unwrap();
+    world.entity_mut(view).insert((
+        ComputedNode {
+            size: Vec2::splat(200.),
+            content_size: Vec2::new(200., 1000.),
+            inverse_scale_factor: 0.5,
+            ..default()
+        },
+        UiGlobalTransform::from_xy(100., 100.),
+    ));
+    world.entity_mut(anchor).insert((
+        ComputedNode {
+            size: Vec2::splat(40.),
+            ..default()
+        },
+        UiGlobalTransform::from_xy(100., 420.),
+    ));
+    action(
+        &mut app,
+        A::Follow(LinkTarget::Document {
+            id: "alpha".into(),
+            heading: Some("inside".into()),
+        }),
+    );
+    assert_eq!(
+        app.world().get::<Node>(fold).unwrap().display,
+        Display::Flex
+    );
+    let scroll = |app: &App| app.world().get::<ScrollPosition>(view).unwrap().y;
+    assert_eq!(scroll(&app), 188.);
+    action(&mut app, A::Scroll(14.));
+    assert_eq!(scroll(&app), 202.);
+    action(&mut app, A::Page(1));
+    assert_eq!(scroll(&app), 292.);
+    action(&mut app, A::End);
+    assert_eq!(scroll(&app), 400.);
+    action(&mut app, A::Top);
+    assert_eq!(scroll(&app), 0.);
+    action(&mut app, A::ToggleFold(fold));
+    assert_eq!(
+        app.world().get::<Node>(fold).unwrap().display,
+        Display::None
+    );
+
+    app.world_mut().resource_mut::<ReaderTheme>().body_size = 27.;
+    app.update();
+    let world = app.world_mut();
+    let (_, font) = world
+        .query::<(&TextSpan, &TextFont)>()
+        .iter(world)
+        .find(|(span, _)| span.0 == "Visit ")
+        .unwrap();
+    assert_eq!(font.font_size, FontSize::Px(27.));
+}
+
+#[derive(Resource, Default)]
+struct Requests {
+    links: Vec<LinkRequested>,
+    media: Vec<ReaderMedia>,
+}
+
+#[test]
+fn local_images_are_loaded_and_multimedia_and_links_are_delegated_to_hosts() {
+    let (_root, mut app) = setup(true);
+    app.init_resource::<Requests>()
+        .add_observer(
+            |event: On<MediaActivated>, mut requests: ResMut<Requests>| {
+                requests.media.push(event.media.clone());
+            },
+        )
+        .add_systems(
+            Update,
+            (|mut links: MessageReader<LinkRequested>, mut requests: ResMut<Requests>| {
+                requests.links.extend(links.read().cloned());
+            })
+            .after(ReaderSet::Navigate),
+        );
+    loaded(&mut app, "alpha");
+    action(&mut app, A::Open("beta".into()));
+    loaded(&mut app, "beta");
+    let world = app.world_mut();
+    let block = world
+        .query_filtered::<&ImageNode, With<ReaderMedia>>()
+        .single(world)
+        .unwrap()
+        .image
+        .clone();
+    let inline = world
+        .query_filtered::<&InlineImage, With<ReaderMedia>>()
+        .single(world)
+        .unwrap();
+    assert_eq!(inline.width, Some(32.));
+    assert_eq!(inline.image, block);
+    assert_eq!(
+        block.path().unwrap().path(),
+        Path::new("manual/assets/pixel.png")
+    );
+    until(&mut app, |app| {
+        app.world()
+            .resource::<Assets<Image>>()
+            .get(&block)
+            .is_some()
+    });
+    assert_eq!(
+        app.world()
+            .resource::<Assets<Image>>()
+            .get(&block)
+            .unwrap()
+            .size(),
+        UVec2::ONE
+    );
+
+    let world = app.world_mut();
+    let mut media = world.query::<(Entity, &ReaderMedia)>();
+    let audio = media
+        .iter(world)
+        .find(|(_, media)| media.kind == MediaKind::Audio)
+        .unwrap()
+        .0;
+    let video = media
+        .iter(world)
+        .find(|(_, media)| media.kind == MediaKind::Video)
+        .unwrap()
+        .0;
+    assert!(
+        world
+            .resource::<AssetServer>()
+            .get_path_id("manual/assets/bell.ogg")
+            .is_none()
+    );
+    click(&mut app, audio, PointerButton::Primary);
+    action(&mut app, A::Activate(video));
+    action(
+        &mut app,
+        A::Follow(LinkTarget::External {
+            url: "https://example.invalid".into(),
+        }),
+    );
+    action(
+        &mut app,
+        A::Follow(LinkTarget::Asset {
+            path: "assets/bell.ogg".into(),
+        }),
+    );
+    action(
+        &mut app,
+        A::Follow(LinkTarget::Asset {
+            path: "assets/absent.ogg".into(),
+        }),
+    );
+    let requests = app.world().resource::<Requests>();
+    assert_eq!(requests.media.len(), 2);
+    assert_eq!(requests.media[0].source.path(), "manual/assets/bell.ogg");
+    assert!(matches!(requests.media[1].source, MediaSource::Remote(_)));
+    assert_eq!(requests.links.len(), 2);
+    assert!(requests.links[0].asset.is_none());
+    assert_eq!(
+        requests.links[1].asset.as_ref().unwrap().path(),
+        "manual/assets/bell.ogg"
+    );
+}
+
+fn contains_span(app: &mut App, fragment: &str) -> bool {
+    let world = app.world_mut();
+    world
+        .query::<&TextSpan>()
+        .iter(world)
+        .any(|value| value.contains(fragment))
+}
+
+#[test]
+fn replacing_a_body_reloads_it_and_catalog_changes_prune_history() {
+    let (root, mut app) = setup(true);
+    loaded(&mut app, "alpha");
+    let mut book = sample();
+    book.documents.get_mut("alpha").unwrap().nodes = vec![text("Revised introduction")];
+    let path = document_path("alpha");
+    fs::write(
+        root.path().join("manual").join(&path),
+        &book.files().unwrap()[&path],
+    )
+    .unwrap();
+    action(&mut app, A::Reload);
+    until(&mut app, |app| contains_span(app, "Revised introduction"));
+    assert_eq!(reader(&app).current(), Some("alpha"));
+    action(&mut app, A::Next);
+    loaded(&mut app, "beta");
+    assert!(reader(&app).can_go_back());
+
+    let id = reader(&app).catalog_handle().unwrap().id();
+    book.manifest.order.remove(0);
+    book.manifest.documents.remove("alpha");
+    book.manifest.links.clear();
+    book.manifest.search = default();
+    app.world_mut()
+        .resource_mut::<Assets<CatalogAsset>>()
+        .insert(id, CatalogAsset(book.manifest))
+        .unwrap();
+    until(&mut app, |app| !reader(app).can_go_back());
+    assert_eq!(reader(&app).current(), Some("beta"));
+    app.world_mut()
+        .resource_mut::<Assets<CatalogAsset>>()
+        .remove(id);
+    until(&mut app, |app| !reader(app).catalog_ready());
+    assert!(reader(&app).error().is_some());
+    assert!(reader(&app).document_handle().is_none());
+    let world = app.world_mut();
+    assert!(
+        world
+            .query::<&RenderedDocument>()
+            .iter(world)
+            .next()
+            .is_none()
+    );
+}
+
+#[test]
+fn loader_rejects_an_unsupported_catalog_version_and_a_misnamed_document() {
+    let (root, mut app) = setup(true);
+    let manual = root.path().join("manual");
+    let index = manual.join(MANIFEST_PATH);
+    fs::write(&index, br#"{"version":999}"#).unwrap();
+    until(&mut app, |app| reader(app).error().is_some());
+    assert!(!reader(&app).catalog_ready());
+    assert!(reader(&app).document_handle().is_none());
+
+    let files = sample().files().unwrap();
+    fs::write(&index, &files[MANIFEST_PATH]).unwrap();
+    fs::write(
+        manual.join(document_path("alpha")),
+        &files[&document_path("beta")],
+    )
+    .unwrap();
+    action(&mut app, A::Reload);
+    until(&mut app, |app| {
+        reader(app).catalog_ready() && reader(app).error().is_some()
+    });
+    assert!(!reader(&app).document_ready());
+    assert!(!contains_span(&mut app, "Tools"));
+    fs::write(
+        manual.join(document_path("alpha")),
+        &files[&document_path("alpha")],
+    )
+    .unwrap();
+    action(&mut app, A::Reload);
+    loaded(&mut app, "alpha");
+    assert!(contains_span(&mut app, "Visit"));
+}
+
+#[cfg(feature = "markdown")]
+#[test]
+fn shared_fixture_compiles_and_navigates_through_real_bundle_loaders() {
+    use gossypium::{Compiler, Profile};
+    let vault = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/shared");
+    let build = Compiler::new(Profile::default()).compile(vault).unwrap();
+    assert!(!build.has_errors(), "{:?}", build.diagnostics);
+    let out = tempfile::tempdir().unwrap();
+    write(out.path(), build.bundle_files().unwrap());
+    let mut app = headless(
+        out.path(),
+        GossypiumPlugin::default().start_at("arrival").lore(true),
+    );
+    loaded(&mut app, "arrival");
+    assert!(contains_span(&mut app, "old forge"));
+    assert!(contains_span(&mut app, "tongs"));
+    assert!(!contains_span(&mut app, "HIDDEN"));
+    let world = app.world_mut();
+    let binding = world.query::<&Binding>().single(world).unwrap();
+    assert_eq!(
+        (binding.name.as_str(), binding.value.as_str()),
+        ("item", "steel_sword")
+    );
+    let link = world
+        .query::<(Entity, &TextSpan, &ReaderButton)>()
+        .iter(world)
+        .find_map(|(entity, value, _)| value.contains("old forge").then_some(entity))
+        .unwrap();
+    click(&mut app, link, PointerButton::Primary);
+    loaded(&mut app, "anvil");
+    action(&mut app, A::Search("tongs".into()));
+    assert!(reader(&app).results().iter().any(|id| id == "anvil"));
+    action(&mut app, A::Open("secret".into()));
+    assert_eq!(reader(&app).current(), Some("anvil"));
+    action(&mut app, A::Back);
+    loaded(&mut app, "arrival");
+}
+
+#[cfg(feature = "markdown")]
+#[test]
+fn raw_vault_retains_the_last_good_snapshot_until_an_edit_is_valid() {
+    let vault = tempfile::tempdir().unwrap();
+    let page = vault.path().join("Wiki/Guide.md");
+    fs::create_dir_all(page.parent().unwrap()).unwrap();
+    let edit = |body: &str| {
+        fs::write(
+            &page,
+            format!("---\npublish: true\nid: guide\ntype: wiki\n---\n# Guide\n\n{body}\n"),
+        )
+        .unwrap();
+    };
+    edit("Original");
+    let assets = tempfile::tempdir().unwrap();
+    let mut app = headless(
+        assets.path(),
+        GossypiumPlugin::from_markdown(vault.path(), default()),
+    );
+    loaded(&mut app, "guide");
+    assert!(contains_span(&mut app, "Original"));
+    let root = article(&mut app);
+    edit(":::only internal\nUnclosed");
+    action(&mut app, A::Reload);
+    until(&mut app, |app| reader(app).error().is_some());
+    assert_eq!(article(&mut app), root);
+    assert!(contains_span(&mut app, "Original"));
+    assert!(!contains_span(&mut app, "Unclosed"));
+    edit("Repaired");
+    // No action here. The periodic incremental build must notice this edit.
+    until(&mut app, |app| {
+        reader(app).error().is_none() && contains_span(app, "Repaired")
+    });
+    assert!(!contains_span(&mut app, "Original"));
+    assert!(!vault.path().join(MANIFEST_PATH).exists());
+}
+
+#[test]
+fn scrolling_bubbles_from_a_link_dragging_suppresses_a_click_and_back_restores_position() {
+    use bevy::input::{mouse::MouseScrollUnit, touch::TouchPhase};
+
+    let (_root, mut app) = setup(true);
+    loaded(&mut app, "alpha");
+    action(&mut app, A::ToggleLore);
+    let link = lore_span(&mut app).unwrap();
+    let world = app.world_mut();
+    let view = world
+        .query::<(Entity, &ReaderViewport)>()
+        .iter(world)
+        .find_map(|(entity, kind)| (*kind == ReaderViewport::Article).then_some(entity))
+        .unwrap();
+    world.entity_mut(view).insert(ComputedNode {
+        size: Vec2::new(300., 200.),
+        content_size: Vec2::new(300., 900.),
+        inverse_scale_factor: 1.,
+        ..default()
+    });
+    world.resource_mut::<ReaderControls>().wheel_pixels_per_line = 50.;
+    app.update();
+    let offset = |app: &App| app.world().get::<ScrollPosition>(view).unwrap().y;
+    app.world_mut().trigger(PointerScroll {
+        entity: link,
+        pointer: pointer(),
+        unit: MouseScrollUnit::Line,
+        x: 0.,
+        y: -2.,
+        hit: hit(),
+        phase: TouchPhase::Moved,
+    });
+    assert_eq!(offset(&app), 100.);
+    let delta = Vec2::new(0., -15.);
+    app.world_mut().trigger(PointerDrag {
+        entity: link,
+        pointer: pointer(),
+        button: PointerButton::Primary,
+        distance: delta,
+        delta,
+    });
+    assert_eq!(offset(&app), 115.);
+    click(&mut app, link, PointerButton::Primary);
+    assert_eq!(reader(&app).current(), Some("alpha"));
+    app.world_mut().trigger(PointerDragEnd {
+        entity: link,
+        pointer: pointer(),
+        button: PointerButton::Primary,
+        distance: delta,
+    });
+    click(&mut app, link, PointerButton::Primary);
+    loaded(&mut app, "beta");
+    action(&mut app, A::Back);
+    loaded(&mut app, "alpha");
+    assert_eq!(offset(&app), 115.);
+}
+
+#[test]
+fn nested_formatting_footnotes_and_embeds_keep_their_semantics() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut book = sample();
+    book.documents.get_mut("alpha").unwrap().nodes = vec![
+        S::Quote {
+            children: vec![S::Strong {
+                children: vec![S::Emphasis {
+                    children: vec![S::Strikethrough {
+                        children: vec![text("combined")],
+                    }],
+                }],
+            }],
+        },
+        S::Paragraph {
+            children: vec![
+                S::Code {
+                    text: "literal".into(),
+                },
+                S::Break { hard: true },
+                S::FootnoteReference {
+                    name: "source".into(),
+                },
+            ],
+        },
+        S::CodeBlock {
+            language: "rust".into(),
+            text: "fn main() {}".into(),
+        },
+        S::Rule,
+        S::List {
+            start: Some(5),
+            children: vec![S::Item {
+                children: vec![S::TaskMarker { checked: true }, text("Ready")],
+            }],
+        },
+        S::Footnote {
+            name: "source".into(),
+            children: vec![text("Reference")],
+        },
+        S::Transclusion {
+            document: "beta".into(),
+            heading: None,
+            children: vec![S::Heading {
+                level: 2,
+                id: "tools".into(),
+                children: vec![text("Embedded")],
+            }],
+        },
+    ];
+    write(dir.path(), book.files().unwrap());
+    let mut app = headless(dir.path(), GossypiumPlugin::default());
+    loaded(&mut app, "alpha");
+    let world = app.world_mut();
+    let (span, font) = world
+        .query_filtered::<(&TextSpan, &TextFont), With<Strikethrough>>()
+        .single(world)
+        .unwrap();
+    assert_eq!(span.0, "combined");
+    assert_eq!(font.style, FontStyle::Italic);
+    assert_eq!(font.weight, FontWeight::BOLD);
+    assert_eq!(
+        world
+            .query_filtered::<&TextSpan, With<TextBackgroundColor>>()
+            .single(world)
+            .unwrap()
+            .0,
+        "literal"
+    );
+    assert!(
+        world
+            .query::<&Text>()
+            .iter(world)
+            .any(|text| text.0 == "5.")
+    );
+    assert!(
+        world
+            .query::<&Text>()
+            .iter(world)
+            .any(|text| text.0 == "fn main() {}")
+    );
+    assert!(
+        world
+            .query::<&Anchor>()
+            .iter(world)
+            .any(|a| a.document == "beta" && a.id == "tools")
+    );
+    let note = world
+        .query::<(Entity, &TextSpan)>()
+        .iter(world)
+        .find_map(|(entity, text)| (text.0 == "[source]").then_some(entity))
+        .unwrap();
+    click(&mut app, note, PointerButton::Primary);
+    assert_eq!(reader(&app).heading(), Some("fn-source"));
+    assert!(contains_span(&mut app, "[x]"));
+    assert!(contains_span(&mut app, "Embedded"));
+}

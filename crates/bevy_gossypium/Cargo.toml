@@ -1,0 +1,38 @@
+[package]
+name = "bevy_gossypium"
+description = "Native Bevy UI reader for Gossypium documentation bundles"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["bevy", "documentation", "markdown", "obsidian"]
+categories = ["game-development", "gui"]
+
+[features]
+default = []
+# Source vaults are a development input. Shipped readers only need the JSON decoder.
+markdown = ["gossypium/compiler", "bevy/multi_threaded"]
+hot-reload = ["bevy/file_watcher"]
+# Presentation and platform choices for the example, independent of a game's renderer.
+windowed = [
+    "hot-reload",
+    "bevy/bevy_ui_render",
+    "bevy/bevy_winit",
+    "bevy/bevy_log",
+    "bevy/default_font",
+    "bevy/x11",
+    "bevy/jpeg",
+    "bevy/webp",
+    "bevy/gif",
+]
+
+[dependencies]
+bevy = { workspace = true, features = [
+    "std", "async_executor", "bevy_asset", "bevy_ui", "ui_picking", "keyboard", "mouse", "png"
+] }
+gossypium.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
