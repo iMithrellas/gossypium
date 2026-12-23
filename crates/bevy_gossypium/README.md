@@ -61,7 +61,7 @@ The plugin installs a single overlay per app. At startup it requests the manifes
 | Feature | Behavior |
 | --- | --- |
 | Default | Bundle decoder, UI, text, picking, mouse, keyboard and PNG. No Markdown compiler, window backend or GPU renderer is selected by this crate. |
-| `hot-reload` | Enables Bevy file watching. A game can also select `bevy/file_watcher` directly. |
+| `hot-reload` | Enables Bevy file watching and follows replacements of complete CLI output directories on the default desktop file source. |
 | `windowed` | Adds UI rendering, Winit, X11 on Linux, logging, a default font, JPEG, WebP, GIF and watching for the example. |
 | `markdown` | Enables `gossypium/compiler` and Bevy's multithreaded task pool for editing a vault. |
 
@@ -176,5 +176,9 @@ cargo test -p bevy_gossypium --features markdown --all-targets
 Open the sword page, equip or stow the item, click the damage value, craft from the available ingots, and toggle the gate on the pathfinding grid. The grid recomputes a shortest route with breadth-first search. Closing the reader exits the standalone window. The smoke check visits both pages, verifies that all four activations update the existing UI, and returns through history. It exits with failure on a load error, missing binding or timeout.
 
 For raw development in a host, use `GossypiumPlugin::from_markdown(vault_path, profile)`. A worker polls for changes every half second using the incremental compiler. Invalid edits leave the last good snapshot visible and report a diagnostic through `Reader::error()`. The vault is read-only. Source mode retains compiled bodies and media in memory. Ship only a profile-filtered bundle for release builds.
+
+Use `GossypiumPlugin::from_markdown_with(vault_path, make_compiler)` for custom syntax. Supply the same `fn make_compiler() -> gossypium::Compiler` you use when building release bundles. It runs once at plugin initialization. Register game-specific rendering separately through `ReaderAppExt`.
+
+With `hot-reload`, the default unprocessed desktop file source checks the manifest's file identity on a worker twice per second. Replacing the whole directory reloads the catalog and active page through the asset server. Named or processed sources use Bevy's own asset events. Disable watching with `AssetPlugin::watch_for_changes_override = Some(false)`, or send `ReaderAction::Reload` explicitly when your host publishes an update.
 
 The headless integration suite writes real bundle files to temporary directories. With `markdown` enabled it also compiles `fixtures/shared`, follows the chapter's wiki link, checks profile filtering, and tests recovery after a broken source edit. For a windowed check, also verify wrapping, hover previews, pointer scrolling, the active heading and the four game interactions in the example.

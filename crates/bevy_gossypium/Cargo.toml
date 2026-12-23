@@ -13,7 +13,7 @@ categories = ["game-development", "gui"]
 default = []
 # Source vaults are a development input. Shipped readers only need the JSON decoder.
 markdown = ["gossypium/compiler", "bevy/multi_threaded"]
-hot-reload = ["bevy/file_watcher"]
+hot-reload = ["bevy/file_watcher", "bevy/multi_threaded"]
 # Presentation and platform choices for the example, independent of a game's renderer.
 windowed = [
     "hot-reload",

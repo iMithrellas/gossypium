@@ -1016,3 +1016,100 @@ fn nested_formatting_footnotes_and_embeds_keep_their_semantics() {
     assert!(contains_span(&mut app, "[x]"));
     assert!(contains_span(&mut app, "Embedded"));
 }
+
+#[cfg(all(feature = "hot-reload", not(target_arch = "wasm32")))]
+#[test]
+fn filesystem_watcher_follows_replacement_publications_and_preserves_lazy_loading() {
+    let dir = tempfile::tempdir().unwrap();
+    let bundle = dir.path().join("published");
+    let mut book = sample();
+    write(&bundle, book.files().unwrap());
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        AssetPlugin {
+            file_path: bundle.to_string_lossy().into_owned(),
+            watch_for_changes_override: Some(true),
+            ..default()
+        },
+        GossypiumPlugin::default(),
+    ));
+    app.finish();
+    app.cleanup();
+    loaded(&mut app, "alpha");
+    assert!(contains_span(&mut app, "Visit"));
+    // The CLI replaces the publication as a whole. A watch attached only to
+    // the old directory cannot observe writes to the next publication.
+    for edition in ["New edition", "Third edition"] {
+        let stage = dir.path().join("staging");
+        let retired = dir.path().join("retired");
+        book.documents.get_mut("alpha").unwrap().nodes = vec![text(edition)];
+        book.manifest.documents.get_mut("alpha").unwrap().title = edition.into();
+        write(&stage, book.files().unwrap());
+        fs::rename(&bundle, &retired).unwrap();
+        fs::rename(&stage, &bundle).unwrap();
+        fs::remove_dir_all(&retired).unwrap();
+        until(&mut app, |app| {
+            let catalog = reader(app).catalog_handle().unwrap();
+            app.world()
+                .resource::<Assets<CatalogAsset>>()
+                .get(catalog)
+                .is_some_and(|c| c.0.documents["alpha"].title == edition)
+                && contains_span(app, edition)
+        });
+        assert!(
+            app.world()
+                .resource::<AssetServer>()
+                .get_handle::<DocumentAsset>("documents/beta.gdoc")
+                .is_none()
+        );
+    }
+}
+
+#[cfg(feature = "markdown")]
+#[test]
+fn raw_markdown_accepts_the_host_compiler_extensions_and_validator() {
+    use gossypium::{Compiler, Semantic};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("manual.md");
+    let edit = |value: &str| {
+        fs::write(
+            &path,
+            format!("---\npublish: true\nid: guide\n---\n# Guide\nTry <<{value}>>."),
+        )
+        .unwrap();
+    };
+    edit("Heat");
+    let plugin = GossypiumPlugin::from_markdown_with(dir.path(), || {
+        let mut compiler = Compiler::default();
+        compiler
+            .register_syntax("<<", ">>", |key| Some(Semantic::new("meter", key)))
+            .unwrap();
+        compiler
+            .register_node("meter", |key| match key {
+                "invalid" => Err("choose a known meter".into()),
+                _ => Ok(key.to_uppercase()),
+            })
+            .unwrap();
+        compiler
+    });
+    let mut app = headless(dir.path(), plugin);
+    loaded(&mut app, "guide");
+    let world = app.world_mut();
+    let binding = world.query::<&Binding>().single(world).unwrap();
+    assert_eq!(
+        (binding.name.as_str(), binding.value.as_str()),
+        ("meter", "HEAT")
+    );
+    let initial = article(&mut app);
+    edit("invalid");
+    action(&mut app, A::Reload);
+    until(&mut app, |app| {
+        reader(app)
+            .error()
+            .is_some_and(|s| s.contains("choose a known meter"))
+    });
+    assert_eq!(article(&mut app), initial);
+    assert!(contains_span(&mut app, "HEAT"));
+}

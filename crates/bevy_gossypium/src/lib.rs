@@ -20,6 +20,11 @@
 mod assets;
 mod controls;
 mod extensions;
+#[cfg(all(
+    feature = "hot-reload",
+    not(any(target_arch = "wasm32", target_os = "android"))
+))]
+mod hot_reload;
 #[cfg(feature = "markdown")]
 mod markdown;
 mod media;
@@ -87,11 +92,22 @@ impl GossypiumPlugin {
     /// Compile and watch a filesystem vault without writing to it.
     #[cfg(feature = "markdown")]
     pub fn from_markdown(root: impl Into<std::path::PathBuf>, profile: gossypium::Profile) -> Self {
+        Self::from_markdown_with(root, move || gossypium::Compiler::new(profile.clone()))
+    }
+
+    /// Use the same compiler configuration and syntax extensions as the host's
+    /// publication pipeline. The factory runs once per app. Its compiler and
+    /// incremental cache are reused across edits by the development worker.
+    #[cfg(feature = "markdown")]
+    pub fn from_markdown_with(
+        root: impl Into<std::path::PathBuf>,
+        make_compiler: impl Fn() -> gossypium::Compiler + Send + Sync + 'static,
+    ) -> Self {
         Self {
             index: None,
             vault: Some(markdown::Vault {
                 root: root.into(),
-                profile,
+                make_compiler: Box::new(make_compiler),
             }),
             ..Self::default()
         }
@@ -188,6 +204,13 @@ impl Plugin for GossypiumPlugin {
         #[cfg(feature = "markdown")]
         if let Some(vault) = &self.vault {
             markdown::install(app, vault);
+        }
+        #[cfg(all(
+            feature = "hot-reload",
+            not(any(target_arch = "wasm32", target_os = "android"))
+        ))]
+        if let Some(index) = &self.index {
+            hot_reload::install(app, index);
         }
     }
 }

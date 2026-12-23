@@ -6,13 +6,13 @@ use bevy::{
     prelude::*,
     tasks::{AsyncComputeTaskPool, Task, futures::check_ready},
 };
-use gossypium::{Compilation, Compiler, Document, Error, Profile, Severity};
+use gossypium::{Compilation, Compiler, Document, Error, Severity};
 
 use crate::{CatalogAsset, Reader, ReaderAction, ReaderSet, media::MediaLibrary};
 
 pub(crate) struct Vault {
     pub root: PathBuf,
-    pub profile: Profile,
+    pub make_compiler: Box<dyn Fn() -> Compiler + Send + Sync>,
 }
 
 type Build = (Compiler, Result<Option<Compilation>, Error>);
@@ -30,7 +30,7 @@ pub(crate) struct Development {
 pub(crate) fn install(app: &mut App, vault: &Vault) {
     app.insert_resource(Development {
         root: vault.root.clone(),
-        compiler: Some(Compiler::new(vault.profile.clone())),
+        compiler: Some((vault.make_compiler)()),
         pending: None,
         timer: Timer::from_seconds(0.5, TimerMode::Repeating),
         force: true,
