@@ -21,3 +21,28 @@ The vault owns the story and its lore. A reader should be able to follow a chapt
 Rust compiles both backends from a single filtered graph. It validates links to either section, treats missing references as text with diagnostics, and escapes raw HTML. Explicit order and hierarchy replace incidental lexical ordering where provided. Ambiguous names can be qualified. The static site and development server use the same rendered files. Content reloads replace an entire successful snapshot. A publishing profile scopes the output, independent of lore display preferences.
 
 The board also proposes fetching Git repositories, container packaging, build automation, authentication via multiple OAuth providers, allowlists, sessions and SQLite notes. Only build automation, validation, static generation and reload are part of this migration. Source checkout and deployment are external concerns. Future access checks can select a separately compiled profile at the server boundary. Reader annotations can key off stable document IDs and anchors in a separate store. No credentials, sessions or note writes belong in the compiler.
+
+## Migration checks
+
+The [original Go tests](../cmd/server/main_test.go) still run against the original implementation. The Rust suites exercise the corresponding behavior through the compiler, renderer, CLI and actual HTTP responses.
+
+| Go behavior | Rust coverage |
+| --- | --- |
+| Frontmatter, title extraction, slugs, flexible Story and Wiki directories, hard wraps | [Compiler regressions](../crates/gossypium/tests/engine.rs) and [HTML fixture](../crates/gossypium_html/tests/compiler.rs) |
+| Escaped aliases, disabled unpublished targets, reference validation | [Publication isolation](../crates/gossypium/tests/isolation.rs), [HTML escaping](../crates/gossypium_html/tests/site.rs) and [strict CLI validation](../crates/gossypium_cli/tests/commands.rs) |
+| External vault selection, environment variables, precedence and failed startup | [CLI commands](../crates/gossypium_cli/tests/commands.rs) |
+| Fingerprint changes, resolver replacement, multiple reload listeners, last successful site | [Disk edit tests](../crates/gossypium/tests/engine.rs) and [HTTP tests](../crates/gossypium_server/tests/http.rs) |
+| Reading preferences, keyboard lore and live page refresh | [Headless browser test](../crates/gossypium_html/tests/browser.mjs) |
+
+For an existing vault, start with a read-only comparison. Run these commands in separate terminals from the checkout, setting `VAULT` to the same Markdown directory in each.
+
+```sh
+go run ./cmd/server -content "$VAULT" -addr 127.0.0.1:8080
+```
+
+```sh
+cargo run --locked -p gossypium_cli -- validate --content "$VAULT" --strict
+cargo run --locked -p gossypium_cli -- serve --content "$VAULT" --addr 127.0.0.1:8081
+```
+
+Check existing chapter bookmarks, headings and aliases. The Rust validator reports unknown or ambiguous references with file positions. A strict build stops on these warnings. Pages with raw HTML display the literal text. Choose a separate folder outside the vault when publishing to disk.
