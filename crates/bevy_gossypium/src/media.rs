@@ -196,8 +196,7 @@ impl MediaLibrary {
         source: &str,
     ) -> Option<MediaSource> {
         if !catalog.assets.contains_key(source) {
-            let (scheme, _) = source.split_once("://")?;
-            return (scheme.eq_ignore_ascii_case("https") || scheme.eq_ignore_ascii_case("http"))
+            return gossypium::is_external_url(source, false)
                 .then(|| MediaSource::Remote(source.into()));
         }
         if let Some(index) = index {

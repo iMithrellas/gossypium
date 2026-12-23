@@ -159,20 +159,33 @@ pub(crate) fn sync_document(
     let Some(id) = reader.document.as_ref().map(Handle::id) else {
         return;
     };
-    let mut changed = !reader.document_ready;
+    // The catalog and the body are independent Bevy assets. Recheck a
+    // resident body on catalog replacement too, whichever asset arrived first.
+    let mut changed =
+        (!reader.document_ready && reader.document_error.is_none()) || reader.dirty.page;
     for event in events.read() {
-        changed |= event.is_modified(id) || event.is_removed(id);
+        changed |= (!reader.document_ready && event.is_added(id))
+            || event.is_modified(id)
+            || event.is_removed(id);
     }
     if changed {
         if let Some(body) = bodies.get(id) {
-            if reader.current() == Some(body.0.id.as_str()) {
-                reader.document_ready = true;
-                reader.document_error = None;
+            let Some(catalog) = reader
+                .catalog_handle()
+                .and_then(|handle| catalogs.get(handle))
+            else {
+                return;
+            };
+            reader.document_error = if reader.current() == Some(body.0.id.as_str()) {
+                catalog
+                    .0
+                    .check_document(&body.0)
+                    .err()
+                    .map(|error| error.to_string())
             } else {
-                reader.document_ready = false;
-                reader.document_error =
-                    Some("The active document ID does not match its catalog entry.".into());
-            }
+                Some("The active document ID does not match its catalog entry.".into())
+            };
+            reader.document_ready = reader.document_error.is_none();
             reader.dirty.page = true;
             reader.dirty.frame = true;
             reader.hide_preview();

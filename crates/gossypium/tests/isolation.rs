@@ -352,3 +352,20 @@ fn legacy_publication_spelling_cannot_bypass_filters_or_export_controls() {
     assert_eq!(build.diagnostics[0].code, "duplicate-field");
     assert!(build.bundle_files().is_err());
 }
+
+#[test]
+fn serialization_cannot_mix_attachments_from_two_publications() {
+    let source = vault();
+    let mut public = Compiler::new(visible()).compile_sources(&source).unwrap();
+    let internal = Compiler::new(Profile {
+        levels: vec!["public".into(), "staff".into()],
+        ..visible()
+    })
+    .compile_sources(&source)
+    .unwrap();
+    assert!(public.bundle_files().is_ok());
+    public.assets = internal.assets;
+    assert!(public.bundle_files().is_err());
+    public.assets.clear();
+    assert!(public.bundle_files().is_err());
+}

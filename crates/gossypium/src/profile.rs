@@ -86,6 +86,11 @@ impl Compilation {
                 "fix compilation errors before publishing".into(),
             ));
         }
+        if self.assets.keys().ne(self.bundle.manifest.assets.keys()) {
+            return Err(Error::Invalid(
+                "media files do not match the manifest".into(),
+            ));
+        }
         let mut files = self.bundle.files()?;
         files.extend(self.assets.clone());
         Ok(files)

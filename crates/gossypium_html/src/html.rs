@@ -89,38 +89,8 @@ pub(crate) fn preview(out: &mut String, info: &DocumentInfo) {
     .unwrap();
 }
 
-pub(crate) fn external(url: &str, allow_mail: bool) -> bool {
-    if url
-        .chars()
-        .any(|c| c.is_control() || c.is_whitespace() || c == '\\')
-    {
-        return false;
-    }
-    let Some((scheme, rest)) = url.split_once(':') else {
-        return false;
-    };
-    if allow_mail && scheme.eq_ignore_ascii_case("mailto") {
-        return !rest.is_empty();
-    }
-    (scheme.eq_ignore_ascii_case("https") || scheme.eq_ignore_ascii_case("http"))
-        && rest
-            .strip_prefix("//")
-            .is_some_and(|s| !s.is_empty() && !s.starts_with(['/', '?', '#']))
-}
-
-/// Body pages always live two directories below the root. Restrict resource
-/// references to the bundle's media directory even for hand-constructed ASTs.
+/// Local assets must have both a safe bundle key and a catalog entry.
 pub(crate) fn asset(manifest: &Manifest, path: &str) -> Option<String> {
-    let (stem, ext) = path.strip_prefix("assets/")?.split_once('.')?;
-    if stem.is_empty()
-        || !stem
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
-        || ext.is_empty()
-        || !ext.bytes().all(|c| c.is_ascii_alphanumeric())
-        || !manifest.assets.contains_key(path)
-    {
-        return None;
-    }
-    Some(format!("../../{path}"))
+    (gossypium::is_asset_path(path) && manifest.assets.contains_key(path))
+        .then(|| format!("../../{path}"))
 }

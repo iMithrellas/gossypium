@@ -2,11 +2,11 @@
 
 use std::{collections::BTreeSet, fmt::Write};
 
-use gossypium::{Alignment, LinkTarget, Manifest, MediaKind, Node};
+use gossypium::{Alignment, LinkTarget, Manifest, MediaKind, Node, is_external_url};
 
 use crate::{
     Renderer,
-    html::{asset, component, escape_html as esc, external, heading_id, preview, route},
+    html::{asset, component, escape_html as esc, heading_id, preview, route},
 };
 
 pub(crate) fn render(renderer: &Renderer, manifest: &Manifest, nodes: &[Node], out: &mut String) {
@@ -233,7 +233,7 @@ impl Prose<'_> {
                 .get(id)
                 .map(|info| route(info, heading.as_deref())),
             LinkTarget::Asset { path } => asset(self.manifest, path),
-            LinkTarget::External { url } => external(url, true).then(|| url.clone()),
+            LinkTarget::External { url } => is_external_url(url, true).then(|| url.clone()),
         };
         let Some(href) = href else {
             self.nodes(children);
@@ -263,7 +263,7 @@ impl Prose<'_> {
         size: (Option<u32>, Option<u32>),
     ) {
         let Some(src) = asset(self.manifest, source)
-            .or_else(|| external(source, false).then(|| source.to_owned()))
+            .or_else(|| is_external_url(source, false).then(|| source.to_owned()))
         else {
             self.out.push_str(&esc(alt));
             return;

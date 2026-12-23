@@ -7,7 +7,7 @@ mod model;
 mod profile;
 mod search;
 
-pub use bundle::Error;
+pub use bundle::{Error, is_asset_path, is_external_url};
 pub use model::*;
 #[cfg(feature = "compiler")]
 pub use profile::*;

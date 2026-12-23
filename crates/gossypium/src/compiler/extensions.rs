@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use super::Compiler;
-use crate::{Error, LinkTarget, Node, bundle::external};
+use crate::{Error, LinkTarget, Node, is_external_url};
 use linkify::{LinkFinder, LinkKind};
 
 /// Application-neutral semantic element returned by a syntax extension.
@@ -167,7 +167,7 @@ fn autolinks(out: &mut Vec<Node>, text: &str) {
             let url = match link.kind() {
                 LinkKind::Email => format!("mailto:{label}"),
                 LinkKind::Url if label.starts_with("www.") => format!("http://{label}"),
-                LinkKind::Url if external(label) => label.to_owned(),
+                LinkKind::Url if is_external_url(label, false) => label.to_owned(),
                 _ => continue,
             };
             push_literal(out, &text[start..link.start()]);

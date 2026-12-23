@@ -68,6 +68,7 @@ if let Some(page) = manifest.search("sword").first() {
     let bytes = std::fs::read(root.join(document_path(&page.id)))?;
     let document = Document::from_bytes(&bytes)?;
     assert_eq!(document.id, page.id);
+    manifest.check_document(&document)?;
 }
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```

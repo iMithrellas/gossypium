@@ -44,7 +44,8 @@ pub(crate) fn valid_id(id: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
 }
 
-pub(crate) fn valid_asset(path: &str) -> bool {
+/// Whether a local media reference is a single file under the bundle's assets directory.
+pub fn is_asset_path(path: &str) -> bool {
     path.strip_prefix("assets/")
         .and_then(|name| name.split_once('.'))
         .is_some_and(|(stem, ext)| {
@@ -52,12 +53,26 @@ pub(crate) fn valid_asset(path: &str) -> bool {
         })
 }
 
-pub(crate) fn external(url: &str) -> bool {
-    !url.chars().any(|c| c.is_control() || c.is_whitespace())
-        && ["https://", "http://", "mailto:"].iter().any(|scheme| {
-            url.get(..scheme.len())
-                .is_some_and(|s| s.eq_ignore_ascii_case(scheme))
-        })
+/// Accept HTTP(S) destinations, plus nonempty mailto links when allowed.
+/// This checks the publication scheme policy. A host decides whether to open
+/// a URL or fetch its contents.
+pub fn is_external_url(url: &str, allow_mail: bool) -> bool {
+    if url
+        .chars()
+        .any(|c| c.is_control() || c.is_whitespace() || c == '\\')
+    {
+        return false;
+    }
+    let Some((scheme, rest)) = url.split_once(':') else {
+        return false;
+    };
+    if allow_mail && scheme.eq_ignore_ascii_case("mailto") {
+        return !rest.is_empty();
+    }
+    (scheme.eq_ignore_ascii_case("https") || scheme.eq_ignore_ascii_case("http"))
+        && rest
+            .strip_prefix("//")
+            .is_some_and(|s| !s.is_empty() && !s.starts_with(['/', '?', '#']))
 }
 
 fn versioned<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, Error> {
@@ -76,70 +91,133 @@ impl Manifest {
     /// Decode the catalog without opening documents or starting a Markdown parser.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
         let catalog: Self = versioned(bytes)?;
-        let known = |id: &String| catalog.documents.contains_key(id);
-        if catalog.documents.iter().any(|(id, info)| {
-            !valid_id(id)
-                || id != &info.id
-                || info.slug.is_empty()
+        catalog.validate()?;
+        Ok(catalog)
+    }
+
+    fn validate(&self) -> Result<(), Error> {
+        if self.version != BUNDLE_VERSION {
+            return Err(Error::Version(self.version));
+        }
+        let mut routes = BTreeSet::new();
+        let mut assets = BTreeSet::new();
+        for (id, info) in &self.documents {
+            if !valid_id(id) || id != &info.id {
+                return Err(Error::Invalid(format!("invalid catalog ID {id:?}")));
+            }
+            if info.slug.is_empty()
                 || !info.slug.chars().all(|c| c.is_alphanumeric() || c == '-')
-                || info
-                    .assets
-                    .iter()
-                    .any(|key| !catalog.assets.contains_key(key))
-        }) || catalog.assets.keys().any(|path| !valid_asset(path))
-            || catalog.order.len() != catalog.documents.len()
-            || catalog.order.iter().collect::<BTreeSet<_>>().len() != catalog.order.len()
-            || !catalog.order.iter().all(known)
-            || catalog
-                .links
-                .iter()
-                .any(|(id, edges)| !known(id) || edges.iter().any(|edge| !known(&edge.target)))
-            || catalog
-                .search
-                .0
-                .values()
-                .any(|postings| !postings.keys().all(known))
+                || !routes.insert((info.section, &info.slug))
+            {
+                return Err(Error::Invalid(format!(
+                    "invalid or duplicate route for {id}"
+                )));
+            }
+            assets.extend(&info.assets);
+        }
+        if assets.into_iter().ne(self.assets.keys())
+            || self.assets.keys().any(|path| !is_asset_path(path))
         {
             return Err(Error::Invalid(
-                "inconsistent manifest or unsafe path".into(),
+                "inconsistent or unsafe media inventory".into(),
             ));
         }
-        Ok(catalog)
+        let known = |id: &String| self.documents.contains_key(id);
+        if self.order.len() != self.documents.len()
+            || self.order.iter().collect::<BTreeSet<_>>().len() != self.order.len()
+            || !self.order.iter().all(known)
+        {
+            return Err(Error::Invalid("inconsistent reading order".into()));
+        }
+        if self
+            .links
+            .iter()
+            .any(|(id, edges)| !known(id) || edges.iter().any(|edge| !known(&edge.target)))
+        {
+            return Err(Error::Invalid("unlisted document in link graph".into()));
+        }
+        if self
+            .search
+            .0
+            .values()
+            .any(|postings| !postings.keys().all(known))
+        {
+            return Err(Error::Invalid("unlisted document in search index".into()));
+        }
+        Ok(())
+    }
+
+    /// Check a decoded or application-generated body against this publication.
+    /// This does not load any neighboring pages or media.
+    pub fn check_document(&self, document: &Document) -> Result<(), Error> {
+        let info = self
+            .documents
+            .get(&document.id)
+            .ok_or_else(|| Error::Invalid(format!("unlisted document {}", document.id)))?;
+        let mut dependencies = BTreeSet::new();
+        document.check(&mut |node| match node {
+            Node::Media { source, media, .. } if is_asset_path(source) => {
+                dependencies.insert(source);
+                self.assets.get(source) == Some(media)
+            }
+            Node::Link {
+                target: LinkTarget::Asset { path },
+                ..
+            } => {
+                dependencies.insert(path);
+                self.assets.contains_key(path)
+            }
+            Node::Transclusion { document: id, .. }
+            | Node::Link {
+                target: LinkTarget::Document { id, .. },
+                ..
+            } => self.documents.contains_key(id),
+            _ => true,
+        })?;
+        if dependencies != info.assets.iter().collect() {
+            return Err(Error::Invalid(format!(
+                "incorrect media dependencies for {}",
+                document.id
+            )));
+        }
+        Ok(())
     }
 }
 
 impl Document {
     /// Verify the format and the paths used by native media loaders.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
-        fn safe(node: &Node) -> bool {
-            match node {
-                Node::Media { source, .. } => {
-                    valid_asset(source)
-                        || (external(source) && !source.to_ascii_lowercase().starts_with("mailto:"))
-                }
-                Node::Link {
-                    target, children, ..
-                } => {
-                    let valid = match target {
-                        LinkTarget::Asset { path } => valid_asset(path),
-                        LinkTarget::Document { id, .. } => valid_id(id),
-                        LinkTarget::External { url } => external(url),
-                    };
-                    valid && children.iter().all(safe)
-                }
-                Node::Transclusion {
-                    document, children, ..
-                } => valid_id(document) && children.iter().all(safe),
-                _ => node.children().iter().all(safe),
-            }
-        }
         let doc: Self = versioned(bytes)?;
-        if !valid_id(&doc.id) || !doc.nodes.iter().all(safe) {
-            return Err(Error::Invalid(
-                "unsafe document ID, asset path or URL".into(),
-            ));
-        }
+        doc.check(&mut |_| true)?;
         Ok(doc)
+    }
+
+    fn check<'a>(&'a self, listed: &mut impl FnMut(&'a Node) -> bool) -> Result<(), Error> {
+        fn safe<'a>(node: &'a Node, listed: &mut impl FnMut(&'a Node) -> bool) -> bool {
+            let valid = match node {
+                Node::Media { source, .. } => {
+                    is_asset_path(source) || is_external_url(source, false)
+                }
+                Node::Link { target, .. } => match target {
+                    LinkTarget::Asset { path } => is_asset_path(path),
+                    LinkTarget::Document { id, .. } => valid_id(id),
+                    LinkTarget::External { url } => is_external_url(url, true),
+                },
+                Node::Transclusion { document, .. } => valid_id(document),
+                _ => true,
+            };
+            valid && listed(node) && node.children().iter().all(|child| safe(child, listed))
+        }
+        if self.version != BUNDLE_VERSION {
+            return Err(Error::Version(self.version));
+        }
+        if !valid_id(&self.id) || !self.nodes.iter().all(|node| safe(node, listed)) {
+            return Err(Error::Invalid(format!(
+                "unsafe or unlisted reference or ID in document {}",
+                self.id
+            )));
+        }
+        Ok(())
     }
 }
 
@@ -150,10 +228,11 @@ impl Bundle {
         let manifest = Manifest::from_bytes(&read(&root.join(MANIFEST_PATH))?)?;
         let mut documents = std::collections::BTreeMap::new();
         for id in manifest.documents.keys() {
-            let doc = Document::from_bytes(&read(&root.join(document_path(id)))?)?;
+            let doc: Document = versioned(&read(&root.join(document_path(id)))?)?;
             if doc.id != *id {
                 return Err(Error::Invalid(format!("unexpected document ID for {id}")));
             }
+            manifest.check_document(&doc)?;
             documents.insert(id.clone(), doc);
         }
         Ok(Self {
@@ -164,12 +243,19 @@ impl Bundle {
 
     /// Serialize only the catalog and bodies. Use Compilation::bundle_files to include media.
     pub fn files(&self) -> Result<Files, Error> {
+        self.manifest.validate()?;
+        if self.documents.keys().ne(self.manifest.documents.keys()) {
+            return Err(Error::Invalid(
+                "document files do not match the manifest".into(),
+            ));
+        }
         let mut files = Files::new();
         files.insert(MANIFEST_PATH.into(), serde_json::to_vec(&self.manifest)?);
         for (id, doc) in &self.documents {
             if !valid_id(id) || id != &doc.id {
                 return Err(Error::Invalid(format!("invalid document ID {id}")));
             }
+            self.manifest.check_document(doc)?;
             files.insert(document_path(id), serde_json::to_vec(doc)?);
         }
         Ok(files)

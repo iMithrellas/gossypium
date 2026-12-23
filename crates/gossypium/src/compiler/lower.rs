@@ -11,7 +11,7 @@ use super::{
     source::{Sources, media},
 };
 use crate::{
-    Alignment, Diagnostic, Error, Files, LinkTarget, MediaKind, Node, Severity, bundle::external,
+    Alignment, Diagnostic, Error, Files, LinkTarget, MediaKind, Node, Severity, is_external_url,
     plain_text,
 };
 
@@ -257,7 +257,7 @@ impl Reader<'_, '_, '_> {
         } else {
             dest.to_owned()
         };
-        if external(&url) {
+        if is_external_url(&url, true) {
             if embed {
                 if url.to_ascii_lowercase().starts_with("mailto:") {
                     self.warning(

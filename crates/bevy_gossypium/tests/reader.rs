@@ -1477,3 +1477,42 @@ fn repeated_embeds_have_separate_destinations_and_authored_note_labels() {
         assert_eq!(reader(&app).heading(), Some(heading.as_str()));
     }
 }
+
+#[test]
+fn out_of_sync_catalog_and_body_are_checked_before_native_rendering() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut files = sample().files().unwrap();
+    let path = document_path("alpha");
+    let original = files[&path].clone();
+    let text = std::str::from_utf8(&original).unwrap();
+    assert!(text.contains("\"beta\""));
+    files.insert(
+        path.clone(),
+        text.replace("\"beta\"", "\"removed\"").into_bytes(),
+    );
+    write(dir.path(), files);
+    let mut app = headless(dir.path(), GossypiumPlugin::default());
+    until(&mut app, |app| reader(app).error().is_some());
+    assert!(!reader(&app).document_ready());
+    assert!(!contains_span(&mut app, "Visit"));
+    fs::write(dir.path().join(path), original).unwrap();
+    action(&mut app, A::Reload);
+    loaded(&mut app, "alpha");
+    assert!(contains_span(&mut app, "Visit"));
+
+    // An edition with a different set of pages can arrive before a fresh body.
+    let mut catalog = sample().manifest;
+    catalog.documents.remove("beta");
+    catalog.order.pop();
+    catalog.links.clear();
+    catalog.assets.clear();
+    catalog.search = default();
+    let handle = reader(&app).catalog_handle().unwrap().id();
+    app.world_mut()
+        .resource_mut::<Assets<CatalogAsset>>()
+        .insert(handle, CatalogAsset(catalog))
+        .unwrap();
+    until(&mut app, |app| !reader(app).document_ready());
+    assert!(reader(&app).error().is_some());
+    assert!(!contains_span(&mut app, "Visit"));
+}

@@ -41,3 +41,71 @@ fn body_filename_must_match_declared_id() {
     std::fs::write(root.path().join(document_path("atlas")), changed).unwrap();
     assert!(Bundle::load(root.path()).is_err());
 }
+
+#[test]
+fn writing_a_bundle_requires_matching_catalog_bodies_and_dependencies() {
+    use gossypium::{LinkTarget, MediaKind};
+    let mut book = Bundle {
+        manifest: Manifest::from_bytes(INDEX).unwrap(),
+        documents: [("atlas".into(), Document::from_bytes(ATLAS).unwrap())].into(),
+    };
+    assert!(book.files().is_ok());
+    let mut other = book.documents["atlas"].clone();
+    other.id = "private".into();
+    book.documents.insert(other.id.clone(), other);
+    assert!(book.files().is_err(), "unlisted body was included");
+    book.documents.remove("private");
+    let path = "assets/plate.png".to_string();
+    book.manifest.assets.insert(path.clone(), MediaKind::Image);
+    assert!(book.files().is_err(), "unreferenced asset was included");
+    book.manifest
+        .documents
+        .get_mut("atlas")
+        .unwrap()
+        .assets
+        .push(path.clone());
+    assert!(book.files().is_err(), "body has no reference to this asset");
+    book.documents
+        .get_mut("atlas")
+        .unwrap()
+        .nodes
+        .push(Node::Link {
+            target: LinkTarget::Asset { path },
+            title: "Illustration".into(),
+            lore: false,
+            children: vec![],
+        });
+    assert!(book.files().is_ok());
+    book.documents
+        .get_mut("atlas")
+        .unwrap()
+        .nodes
+        .push(Node::Transclusion {
+            document: "private".into(),
+            heading: None,
+            children: vec![],
+        });
+    assert!(book.files().is_err(), "unlisted embed was included");
+    book.documents.clear();
+    assert!(book.files().is_err(), "missing body was ignored");
+}
+
+#[test]
+fn remote_destinations_obey_one_policy_across_readers() {
+    use gossypium::is_external_url;
+    for url in [
+        "https://",
+        "mailto:",
+        "https:///empty",
+        "https://#fragment",
+        "https://\\bad",
+        "/local",
+        "javascript:void(0)",
+        "http://host/line\nbreak",
+    ] {
+        assert!(!is_external_url(url, true), "{url:?}");
+    }
+    assert!(is_external_url("HTTPS://host/guide?q=hello", false));
+    assert!(is_external_url("mailto:editor@example.org", true));
+    assert!(!is_external_url("mailto:editor@example.org", false));
+}
