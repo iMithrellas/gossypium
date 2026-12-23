@@ -28,7 +28,7 @@ Check the new progression curve.
 :::
 ```
 
-The default profile requires the YAML boolean `publish: true` and allows documents with no visibility or with the level `public`. An explicit false always excludes the file. A profile can set `require_publish = false` for a vault that uses only visibility. **That setting also admits unlabelled files** unless you require a metadata field. For a visibility-only vault you can set `include = { visibility = ["public"] }` as well. Choose the root carefully.
+The default profile requires the YAML boolean `publish: true` and allows documents with no visibility or with the level `public`. An explicit false always excludes the file. Strings such as `yes`, `on` and `"true"` never enable publication. A profile can set `require_publish = false` for a vault that uses only visibility. **That setting also admits unlabelled files** unless you require a metadata field. For a visibility-only vault you can set `include = { visibility = ["public"] }` as well. Choose the root carefully.
 
 Place the opening marker on the first line and the closing `---` or `...` at the start of its line. Indented markers inside YAML block scalars stay in that field. Built-in top-level keys (`publish`, `visibility`, `title`, `type`, `id`, `alias`, `aliases`, `arc`, `order` and `chapter`) are case-insensitive. Declare each once. Custom keys retain their spelling.
 

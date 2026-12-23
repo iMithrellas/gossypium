@@ -79,8 +79,11 @@ pub(super) fn frontmatter<'a>(
             let raw = &source[open.len()..end];
             let mut metadata = Frontmatter::default();
             if !raw.trim().is_empty() {
-                let values = serde_saphyr::from_str::<BTreeMap<String, Spanned<Value>>>(raw)
-                    .map_err(|error| {
+                // YAML 1.1 also treats words such as "yes" and "on" as true.
+                // Keep the original opt-in rule and preserve those words as labels.
+                let options = serde_saphyr::options! { strict_booleans: true };
+                let values: BTreeMap<String, Spanned<Value>> =
+                    serde_saphyr::from_str_with_options(raw, options).map_err(|error| {
                         let location = error.location();
                         let line = location.as_ref().map_or(2, |l| l.line() as usize + 1);
                         let column = location.map_or(1, |l| (l.column() as usize).max(1));

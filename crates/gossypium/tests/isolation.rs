@@ -354,6 +354,43 @@ fn legacy_publication_spelling_cannot_bypass_filters_or_export_controls() {
 }
 
 #[test]
+fn yaml_shorthand_cannot_publish_drafts_or_change_audience_names() {
+    let mut files = Files::from([(
+        "Visible.md".into(),
+        b"---\npublish: True\nid: visible\nvisibility: on\nlabels: [yes, NO, on, OFF]\n---\n# Visible".to_vec(),
+    )]);
+    for (i, flag) in ["yes", "ON", "Y", "1", "'true'", "false"]
+        .iter()
+        .enumerate()
+    {
+        files.insert(
+            format!("Draft{i}.md"),
+            format!("---\npublish: {flag}\n---\n# PRIVATE_DRAFT").into_bytes(),
+        );
+    }
+    for (level, expected) in [("true", false), ("on", true)] {
+        let build = Compiler::new(Profile {
+            levels: vec![level.into()],
+            export_metadata: vec!["labels".into()],
+            ..Profile::default()
+        })
+        .compile_sources(&files)
+        .unwrap();
+        assert!(build.diagnostics.is_empty(), "{:?}", build.diagnostics);
+        assert_eq!(build.bundle.documents.len(), usize::from(expected));
+        if expected {
+            assert_eq!(
+                build.bundle.documents["visible"].metadata["labels"],
+                serde_json::json!(["yes", "NO", "on", "OFF"])
+            );
+        }
+        for bytes in build.bundle_files().unwrap().values() {
+            assert!(!String::from_utf8_lossy(bytes).contains("PRIVATE_DRAFT"));
+        }
+    }
+}
+
+#[test]
 fn serialization_cannot_mix_attachments_from_two_publications() {
     let source = vault();
     let mut public = Compiler::new(visible()).compile_sources(&source).unwrap();
