@@ -466,6 +466,18 @@ fn keyboard_search_selects_ranked_results_and_honors_an_overridden_shortcut() {
         section: Section::Wiki,
         path: vec!["Manual".into()],
     };
+    // Hosts can also enter a query directly, independently of the shortcut.
+    action(&mut app, A::Search("alp".into()));
+    assert_eq!(reader(&app).selected_result(), Some("alpha"));
+    let world = app.world_mut();
+    assert!(
+        world
+            .query::<&Text>()
+            .iter(world)
+            .any(|text| text.contains("1 result "))
+    );
+    action(&mut app, A::Dismiss);
+    assert_eq!(reader(&app).current(), Some("beta"));
     action(&mut app, A::ToggleGroup(group.clone()));
     assert!(reader(&app).is_collapsed(&group));
     let world = app.world_mut();

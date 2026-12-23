@@ -101,8 +101,13 @@ fn update_recipes(inventory: Res<Inventory>, mut labels: Query<&mut Text, With<R
             } else {
                 "Out of steel"
             };
+            let swords = if inventory.swords == 1 {
+                "sword"
+            } else {
+                "swords"
+            };
             let label = format!(
-                "Steel Sword   /   2 steel ingots\nIn pack: {} ingots, {} swords     [{action}]",
+                "Steel Sword   /   2 steel ingots\nIn pack: {} ingots, {} {swords}     [{action}]",
                 inventory.steel, inventory.swords,
             );
             if text.0 != label {

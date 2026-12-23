@@ -365,11 +365,9 @@ fn index(
     catalog: &Manifest,
 ) {
     if reader.searching {
-        let prompt = format!(
-            "Search  {}_\n{} results  /  Cancel",
-            reader.query,
-            reader.results.len()
-        );
+        let count = reader.results.len();
+        let noun = if count == 1 { "result" } else { "results" };
+        let prompt = format!("Search  {}_\n{count} {noun}  /  Cancel", reader.query);
         let search = control(commands, root, &prompt, theme, true);
         commands
             .entity(search)
