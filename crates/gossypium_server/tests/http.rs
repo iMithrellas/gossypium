@@ -198,6 +198,8 @@ async fn only_reachable_media_is_served_and_stale_media_disappears() {
     let cases = [
         ("picture.png", "image/png"),
         ("animated.gif", "image/gif"),
+        ("timing.apng", "image/apng"),
+        ("bell.wav", "audio/wav"),
         ("song.ogg", "audio/ogg"),
         ("audio.mp3", "audio/mpeg"),
         ("movie.mp4", "video/mp4"),

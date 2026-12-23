@@ -1113,3 +1113,305 @@ fn raw_markdown_accepts_the_host_compiler_extensions_and_validator() {
     assert_eq!(article(&mut app), initial);
     assert!(contains_span(&mut app, "HEAT"));
 }
+
+#[cfg(any(feature = "audio", feature = "animated-images"))]
+fn example_media(name: &str) -> Vec<u8> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/game/content/Media")
+        .join(name);
+    fs::read(path).unwrap()
+}
+
+#[cfg(feature = "audio")]
+#[test]
+fn audio_starts_on_demand_decodes_real_samples_and_stops_without_a_device() {
+    use bevy::audio::{AudioLoader, Decodable};
+    use bevy_gossypium::{ReaderAudioPlugin, ReaderTooltip};
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut book = sample();
+    let valid = "assets/test.wav";
+    let damaged = "assets/damaged.wav";
+    book.documents.get_mut("alpha").unwrap().nodes = vec![
+        media(valid, MediaKind::Audio),
+        media(damaged, MediaKind::Audio),
+    ];
+    for key in [valid, damaged] {
+        book.manifest.assets.insert(key.into(), MediaKind::Audio);
+        book.manifest
+            .documents
+            .get_mut("alpha")
+            .unwrap()
+            .assets
+            .push(key.into());
+    }
+    let mut files = book.files().unwrap();
+    files.insert(valid.into(), example_media("bell.wav"));
+    files.insert(damaged.into(), b"broken".to_vec());
+    write(dir.path(), files);
+    // Use Bevy's real audio loader and decoder, with no output device.
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        AssetPlugin {
+            file_path: dir.path().to_string_lossy().into_owned(),
+            watch_for_changes_override: Some(false),
+            ..default()
+        },
+    ))
+    .init_asset::<AudioSource>()
+    .register_asset_loader(AudioLoader)
+    .add_plugins((GossypiumPlugin::default(), ReaderAudioPlugin));
+    app.finish();
+    app.cleanup();
+    loaded(&mut app, "alpha");
+    let world = app.world_mut();
+    let mut buttons = world.query::<(Entity, &ReaderMedia)>();
+    let mut audio = |path| {
+        buttons
+            .iter(world)
+            .find(|(_, m)| m.source.path() == path)
+            .unwrap()
+            .0
+    };
+    let (play, broken) = (audio(valid), audio(damaged));
+    assert!(
+        app.world()
+            .resource::<AssetServer>()
+            .get_handle::<AudioSource>(valid)
+            .is_none()
+    );
+    action(&mut app, A::Activate(play));
+    until(&mut app, |app| {
+        app.world().get::<AudioPlayer>(play).is_some()
+    });
+    let player = app.world().get::<AudioPlayer>(play).unwrap();
+    let source = app
+        .world()
+        .resource::<Assets<AudioSource>>()
+        .get(&player.0)
+        .unwrap();
+    assert!(source.decoder().take(256).any(|s| s.abs() > 0.01));
+    action(&mut app, A::Activate(play));
+    assert!(app.world().get::<AudioPlayer>(play).is_none());
+    action(&mut app, A::Activate(play));
+    until(&mut app, |app| {
+        app.world().get::<AudioPlayer>(play).is_some()
+    });
+    action(&mut app, A::Dismiss);
+    assert!(!reader(&app).is_open());
+    assert!(app.world().get::<AudioPlayer>(play).is_none());
+    action(&mut app, A::Toggle);
+    action(&mut app, A::Activate(broken));
+    until(&mut app, |app| {
+        app.world()
+            .get::<ReaderTooltip>(broken)
+            .is_some_and(|t| t.0.contains("unavailable"))
+    });
+    assert!(app.world().get::<AudioPlayer>(broken).is_none());
+}
+
+#[cfg(feature = "animated-images")]
+#[test]
+fn inline_apng_changes_frames_pauses_and_unloads_with_the_page() {
+    use bevy::{image::TRANSPARENT_IMAGE_HANDLE, time::TimeUpdateStrategy};
+    let root = tempfile::tempdir().unwrap();
+    let mut book = sample();
+    let path = "assets/animation.apng";
+    let damaged = "assets/bad.gif";
+    book.documents.get_mut("alpha").unwrap().nodes = vec![
+        S::Paragraph {
+            children: vec![text("Timer "), media(path, MediaKind::AnimatedImage)],
+        },
+        media(damaged, MediaKind::AnimatedImage),
+    ];
+    for key in [path, damaged] {
+        book.manifest
+            .assets
+            .insert(key.into(), MediaKind::AnimatedImage);
+        book.manifest
+            .documents
+            .get_mut("alpha")
+            .unwrap()
+            .assets
+            .push(key.into());
+    }
+    let mut files = book.files().unwrap();
+    files.insert(path.into(), example_media("timing.apng"));
+    files.insert(damaged.into(), b"not a gif".to_vec());
+    write(root.path(), files);
+    let mut app = headless(root.path(), GossypiumPlugin::default());
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+        60,
+    )));
+    loaded(&mut app, "alpha");
+    let page = article(&mut app);
+    let world = app.world_mut();
+    let image = world
+        .query_filtered::<Entity, With<InlineImage>>()
+        .single(world)
+        .unwrap();
+    let current = |app: &App| app.world().get::<InlineImage>(image).unwrap().image.id();
+    until(&mut app, |app| {
+        current(app) != TRANSPARENT_IMAGE_HANDLE.id()
+    });
+    let first = current(&app);
+    until(&mut app, |app| current(app) != first);
+    assert_eq!(article(&mut app), page);
+    action(&mut app, A::Activate(image));
+    let paused = current(&app);
+    for _ in 0..6 {
+        app.update();
+        assert_eq!(current(&app), paused);
+    }
+    action(&mut app, A::Activate(image));
+    until(&mut app, |app| current(app) != paused);
+    until(&mut app, |app| {
+        let world = app.world_mut();
+        world
+            .query_filtered::<&Text, With<ReaderMedia>>()
+            .iter(world)
+            .any(|t| t.contains("Animation"))
+    });
+    action(&mut app, A::Next);
+    loaded(&mut app, "beta");
+    assert!(app.world().get_entity(image).is_err());
+    until(&mut app, |app| {
+        app.world().resource::<Assets<Image>>().get(first).is_none()
+    });
+}
+
+#[cfg(all(feature = "animated-images", feature = "markdown"))]
+#[test]
+fn raw_gif_frames_load_off_thread_and_change_without_a_rebuild() {
+    use bevy::image::TRANSPARENT_IMAGE_HANDLE;
+    use image::{
+        Delay, Frame, Rgba, RgbaImage,
+        codecs::gif::{GifEncoder, Repeat},
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut bytes = vec![];
+    {
+        let mut encoder = GifEncoder::new(&mut bytes);
+        encoder.set_repeat(Repeat::Infinite).unwrap();
+        for channel in [40, 222] {
+            let buffer = RgbaImage::from_pixel(4, 2, Rgba([channel, 50, 20, 255]));
+            encoder
+                .encode_frame(Frame::from_parts(
+                    buffer,
+                    0,
+                    0,
+                    Delay::from_numer_denom_ms(60, 1),
+                ))
+                .unwrap();
+        }
+    }
+    fs::write(dir.path().join("timer.gif"), bytes).unwrap();
+    fs::write(
+        dir.path().join("test.md"),
+        "---\npublish: true\nid: page\n---\n# Test\n\n![[timer.gif]]",
+    )
+    .unwrap();
+    let plugin = GossypiumPlugin::from_markdown(dir.path(), default());
+    let mut app = headless(dir.path(), plugin);
+    loaded(&mut app, "page");
+    let page = article(&mut app);
+    let world = app.world_mut();
+    let entity = world
+        .query_filtered::<Entity, With<ImageNode>>()
+        .single(world)
+        .unwrap();
+    let current = |app: &App| app.world().get::<ImageNode>(entity).unwrap().image.id();
+    until(&mut app, |app| {
+        current(app) != TRANSPARENT_IMAGE_HANDLE.id()
+    });
+    let first = current(&app);
+    until(&mut app, |app| current(app) != first);
+    assert_eq!(article(&mut app), page);
+}
+
+#[test]
+fn host_video_output_replaces_both_kinds_of_controls_and_keeps_interactions() {
+    type Label = Or<(With<Text>, With<TextSpan>)>;
+    let dir = tempfile::tempdir().unwrap();
+    let mut book = sample();
+    let clip = media("https://example.invalid/clip.webm", MediaKind::Video);
+    book.documents.get_mut("alpha").unwrap().nodes = vec![
+        clip.clone(),
+        S::Paragraph {
+            children: vec![text("Play "), clip],
+        },
+    ];
+    write(dir.path(), book.files().unwrap());
+    let mut app = headless(dir.path(), GossypiumPlugin::default());
+    app.add_observer(
+        |event: On<MediaActivated>,
+         mut commands: Commands,
+         mut images: ResMut<Assets<Image>>,
+         theme: Res<ReaderTheme>,
+         labels: Query<(), Label>| {
+            let mut element = commands.entity(event.entity);
+            if labels.contains(event.entity) {
+                event
+                    .media
+                    .show_texture(&mut element, images.add(Image::default()));
+            } else {
+                event.media.show_label(&mut element, &theme);
+            }
+        },
+    );
+    loaded(&mut app, "alpha");
+    let page = article(&mut app);
+    let world = app.world_mut();
+    let controls = world
+        .query::<(Entity, &ReaderMedia)>()
+        .iter(world)
+        .map(|(id, media)| (id, media.inline))
+        .collect::<Vec<_>>();
+    assert_eq!(controls.len(), 2);
+    assert_eq!(controls.iter().filter(|(_, inline)| *inline).count(), 1);
+    for (id, inline) in controls {
+        click(&mut app, id, PointerButton::Primary);
+        let world = app.world_mut();
+        let texture = if inline {
+            let image = world.get::<InlineImage>(id).unwrap();
+            assert_eq!(image.width, Some(32.));
+            assert!(world.get::<TextSpan>(id).is_none());
+            image.image.clone()
+        } else {
+            assert_eq!(world.get::<Node>(id).unwrap().width, px(32.));
+            assert!(world.get::<Text>(id).is_none());
+            world.get::<ImageNode>(id).unwrap().image.clone()
+        };
+        // Feed another frame to the same texture without re-creating the page.
+        world
+            .resource_mut::<Assets<Image>>()
+            .get_mut(&texture)
+            .unwrap()
+            .data
+            .as_mut()
+            .unwrap()[0] = 123;
+        app.update();
+        assert_eq!(article(&mut app), page);
+        assert!(app.world().get::<ReaderButton>(id).is_some());
+        assert_eq!(
+            app.world()
+                .resource::<Assets<Image>>()
+                .get(&texture)
+                .unwrap()
+                .data
+                .as_ref()
+                .unwrap()[0],
+            123
+        );
+        click(&mut app, id, PointerButton::Primary);
+        assert!(app.world().get::<InlineImage>(id).is_none());
+        assert!(app.world().get::<ImageNode>(id).is_none());
+        if inline {
+            assert!(app.world().get::<TextSpan>(id).unwrap().contains("Video"));
+        } else {
+            assert!(app.world().get::<Text>(id).unwrap().contains("Video"));
+        }
+    }
+}

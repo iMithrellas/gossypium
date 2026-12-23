@@ -62,7 +62,9 @@ The plugin installs a single overlay per app. At startup it requests the manifes
 | --- | --- |
 | Default | Bundle decoder, UI, text, picking, mouse, keyboard and PNG. No Markdown compiler, window backend or GPU renderer is selected by this crate. |
 | `hot-reload` | Enables Bevy file watching and follows replacements of complete CLI output directories on the default desktop file source. |
-| `windowed` | Adds UI rendering, Winit, X11 on Linux, logging, a default font, JPEG, WebP, GIF and watching for the example. |
+| `windowed` | Adds UI rendering, Winit, X11 on Linux, logging, system font discovery, a fallback font, JPEG, WebP, animated images and watching for the example. |
+| `animated-images` | Decode GIF and APNG on a worker, animate frames in place and pause on activation. |
+| `audio` | Provides `ReaderAudioPlugin` for Bevy playback of local WAV, Vorbis, MP3 and FLAC. |
 | `markdown` | Enables `gossypium/compiler` and Bevy's multithreaded task pool for editing a vault. |
 
 With a reduced Bevy feature set, supply fonts and a UI renderer in the host. A headless app needs only `MinimalPlugins` and `AssetPlugin` before the reader. The headless tests exercise asset loading and native UI entities without opening a window.
@@ -156,7 +158,11 @@ Choose fonts with the glyphs and weights your vault needs. Bevy handles shaping 
 
 ### Media and external navigation
 
-Supported local images become `ImageNode` or `InlineImage` entities. A failed image gets a text fallback. GIF support supplies an image preview when the decoder is enabled. Animation timing, audio and video playback belong to the host. Remote media is never fetched automatically.
+Supported local images become `ImageNode` or `InlineImage` entities. A failed image gets a text fallback. With `animated-images`, GIFs and APNGs use their frame timing and loop count. Select one to pause or resume it. Each instance has its own clock, which pauses when the reader closes. The animation loader limits dimensions to 4096 pixels per axis, frames to 1024 and decoded pixels to 64 MiB per file. Frame delays have a 10 ms minimum. The loader is selected by type so it coexists with the game's normal image loader.
+
+To enable sound, select the `audio` feature and add `ReaderAudioPlugin` after Bevy's audio plugin and `GossypiumPlugin`. Activating local audio requests the clip on demand. A second activation, closing the reader or changing pages stops playback. A damaged clip keeps a text control. Linux builds with audio require ALSA development headers.
+
+Remote media is never fetched automatically. Video decoding and network access stay under host control. Use `ReaderMedia::show_texture` to connect a player's output to a block or inline element. Update the texture in place as frames arrive, then call `show_label` to restore the control. Both operations preserve the entity, tooltip and activation behavior.
 
 Observe `MediaActivated` for a click or query `Added<ReaderMedia>` to install a player. Its `MediaSource` is a Bevy `AssetPath`, shared bytes for a development build, or an external URL. The component includes kind, alt text, title and requested dimensions. Attach any player to the UI subtree or stop it on component removal so it follows navigation. External links and catalog attachments produce `LinkRequested` messages. The host decides whether to open them.
 
@@ -165,7 +171,7 @@ Observe `MediaActivated` for a click or query `Added<ReaderMedia>` to install a 
 The standalone example starts at `handbook`. It reads `examples/game/dist/game/index.gossypium` from the workspace. Publish the game profile there before running the bundle example. Alternatively, start directly from `examples/game/content` with `--markdown`, which requires no published output.
 
 ```sh
-cargo run -p bevy_gossypium --example standalone --features windowed
+cargo run -p bevy_gossypium --example standalone --features windowed,audio
 cargo run -p bevy_gossypium --example standalone --features windowed,markdown -- --markdown
 cargo run -p bevy_gossypium --example standalone -- --smoke
 cargo run -p bevy_gossypium --example standalone --features markdown -- --markdown --smoke
@@ -173,7 +179,7 @@ cargo test -p bevy_gossypium --no-default-features
 cargo test -p bevy_gossypium --features markdown --all-targets
 ```
 
-Open the sword page, equip or stow the item, click the damage value, craft from the available ingots, and toggle the gate on the pathfinding grid. The grid recomputes a shortest route with breadth-first search. Closing the reader exits the standalone window. The smoke check visits both pages, verifies that all four activations update the existing UI, and returns through history. It exits with failure on a load error, missing binding or timeout.
+Open the sword page, equip or stow the item, click the damage value, craft from the available ingots, and toggle the gate on the pathfinding grid. The grid recomputes a shortest route with breadth-first search. In **Field Repair**, pause the timing gauge and play the repair bell. Closing the reader exits the standalone window. The smoke check visits both pages, verifies that all four activations update the existing UI, and returns through history. It exits with failure on a load error, missing binding or timeout.
 
 For raw development in a host, use `GossypiumPlugin::from_markdown(vault_path, profile)`. A worker polls for changes every half second using the incremental compiler. Invalid edits leave the last good snapshot visible and report a diagnostic through `Reader::error()`. The vault is read-only. Source mode retains compiled bodies and media in memory. Ship only a profile-filtered bundle for release builds.
 

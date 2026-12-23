@@ -17,7 +17,11 @@
 //! ```
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "animated-images")]
+mod animation;
 mod assets;
+#[cfg(feature = "audio")]
+mod audio;
 mod controls;
 mod extensions;
 #[cfg(all(
@@ -36,6 +40,8 @@ mod ui;
 use bevy::{asset::AssetPath, input::keyboard::KeyboardInput, prelude::*, ui::UiSystems};
 
 pub use assets::{CatalogAsset, CatalogLoader, DocumentAsset, DocumentLoader, LoadError};
+#[cfg(feature = "audio")]
+pub use audio::ReaderAudioPlugin;
 pub use controls::{ReaderButton, ReaderControls, ReaderTooltip};
 pub use extensions::{Binding, BindingActivated, ReaderAppExt};
 pub use gossypium;
@@ -205,6 +211,8 @@ impl Plugin for GossypiumPlugin {
         if let Some(vault) = &self.vault {
             markdown::install(app, vault);
         }
+        #[cfg(feature = "animated-images")]
+        animation::install(app);
         #[cfg(all(
             feature = "hot-reload",
             not(any(target_arch = "wasm32", target_os = "android"))

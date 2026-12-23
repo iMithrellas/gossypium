@@ -32,15 +32,15 @@ The second command produces both `examples/game/dist/game/index.html` and `examp
 
 ## Run the native reader
 
-Build the game publication above, then run one of these commands. The graphical example uses Bevy 0.20.1 and needs a graphics driver and a window system. On Linux the example enables X11. The smoke check runs without a display.
+Build the game publication above, then run one of these commands. The graphical example uses Bevy 0.20.1 and needs a graphics driver and a window system. On Linux the example enables X11. Remove the optional `audio` feature to build without ALSA development headers on Linux. The smoke check runs without a display.
 
 ```sh
-cargo run --locked -p bevy_gossypium --example standalone --features windowed
+cargo run --locked -p bevy_gossypium --example standalone --features windowed,audio
 cargo run --locked -p bevy_gossypium --example standalone -- --smoke
 cargo run --locked -p bevy_gossypium --example standalone --features windowed,markdown -- --markdown
 ```
 
-Click **Steel Sword**, inspect the changing damage value, craft a second sword, then scroll down and open the gate. Try **/** to search, **←** and **→** for history, and **Tab** to hide the index. The [example application](crates/bevy_gossypium/examples/standalone/game.rs) owns the game state and the renderers for `{{item:…}}`, `{{stat:…}}`, `{{recipe:…}}` and `{{scene:…}}`. A changed value updates the bound entity in place.
+Click **Steel Sword**, inspect the changing damage value, craft a second sword, then scroll down and open the gate. Open **Field Repair** for a moving timing gauge and, with audio enabled, a playable bell. Try **/** to search, **←** and **→** for history, and **Tab** to hide the index. The [example application](crates/bevy_gossypium/examples/standalone/game.rs) owns the game state and the renderers for `{{item:…}}`, `{{stat:…}}`, `{{recipe:…}}` and `{{scene:…}}`. A changed value updates the bound entity in place.
 
 ## Start a project
 

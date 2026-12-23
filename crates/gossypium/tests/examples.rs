@@ -60,7 +60,8 @@ fn the_three_example_vaults_work_without_special_resolvers() {
             );
         }
         if vault == "game" {
-            assert_eq!(out.assets.len(), 1);
+            assert_eq!(out.assets.len(), 3);
+            assert_eq!(out.bundle.manifest.documents["repair"].assets.len(), 2);
         }
         if vault == "campaign" && !levels.contains(&"gm") {
             for bytes in out.bundle_files().unwrap().values() {

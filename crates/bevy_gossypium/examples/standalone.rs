@@ -96,6 +96,18 @@ fn run() -> Result<AppExit, String> {
         }
     }
     app.insert_resource(ReaderTheme {
+        body_font: FontSource::list([
+            FontSource::families("Inter, 'Noto Sans', 'Segoe UI', sans-serif"),
+            FontSource::default(),
+        ]),
+        heading_font: FontSource::list([
+            FontSource::families("Georgia, 'Noto Serif', serif"),
+            FontSource::default(),
+        ]),
+        control_font: FontSource::list([
+            FontSource::families("Inter, 'Noto Sans', 'Segoe UI', sans-serif"),
+            FontSource::default(),
+        ]),
         article_width: 820.,
         body_size: 19.,
         accent: Color::srgb(0.97, 0.72, 0.39),
@@ -115,6 +127,10 @@ fn run() -> Result<AppExit, String> {
         }
     });
     game::install(&mut app);
+    #[cfg(feature = "audio")]
+    if !smoke {
+        app.add_plugins(bevy_gossypium::ReaderAudioPlugin);
+    }
     if smoke {
         app.finish();
         app.cleanup();

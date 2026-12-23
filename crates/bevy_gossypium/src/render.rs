@@ -7,7 +7,7 @@ use gossypium::{Alignment, Document, LinkTarget, Manifest, Node as Semantic, pla
 use crate::{
     Binding, Reader, ReaderAction, ReaderButton, ReaderMedia, ReaderTheme, ReaderTooltip,
     extensions::Renderers,
-    media::{MediaLibrary, fallback},
+    media::MediaLibrary,
     ui::{preview, section_name, visible},
 };
 
@@ -377,9 +377,9 @@ impl Article<'_, '_, '_> {
                             title: title.clone(),
                             width: *width,
                             height: *height,
+                            inline: inline_media || flow.run.is_some(),
                         };
-                        let inline = inline_media || flow.run.is_some();
-                        self.media_node(flow, style, media, inline);
+                        self.media_node(flow, style, media);
                     } else {
                         self.span(flow, style, format!("[Unavailable: {alt}]"));
                     }
@@ -668,38 +668,21 @@ impl Article<'_, '_, '_> {
         }
     }
 
-    fn media_node(&mut self, flow: &mut Flow, style: &Style, media: ReaderMedia, inline: bool) {
-        let parent = if inline {
+    fn media_node(&mut self, flow: &mut Flow, style: &Style, media: ReaderMedia) {
+        let parent = if media.inline {
             self.run(flow, style)
         } else {
             flow.parent
         };
         let entity = self.commands.spawn(ChildOf(parent)).id();
-        let width = media.width.map(|value| value as f32);
-        let height = media.height.map(|value| value as f32);
-        if let Some(image) = media.image(self.server, self.images) {
-            if inline {
-                self.commands.entity(entity).insert(InlineImage {
-                    image,
-                    width,
-                    height,
-                    ..default()
-                });
-            } else {
-                self.commands.entity(entity).insert((
-                    Node {
-                        width: width.map_or(Val::Auto, Val::Px),
-                        height: height.map_or(Val::Auto, Val::Px),
-                        max_width: percent(100),
-                        align_self: AlignSelf::FlexStart,
-                        flex_shrink: 0.,
-                        ..default()
-                    },
-                    ImageNode::new(image),
-                ));
-            }
+        #[cfg(feature = "animated-images")]
+        let animation = crate::animation::start(self.commands, entity, self.server, &media);
+        #[cfg(not(feature = "animated-images"))]
+        let animation: Option<Handle<Image>> = None;
+        if let Some(image) = animation.or_else(|| media.image(self.server, self.images)) {
+            media.install_image(&mut self.commands.entity(entity), image);
         } else {
-            fallback(self.commands, entity, &media, inline, self.theme);
+            media.show_label(&mut self.commands.entity(entity), self.theme);
         }
         let action = style.link.as_ref().map_or_else(
             || ReaderAction::Activate(entity),

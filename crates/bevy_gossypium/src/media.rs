@@ -2,9 +2,10 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use bevy::{
     asset::{AssetLoadFailedEvent, AssetPath},
+    ecs::system::EntityCommands,
     image::{CompressedImageFormats, ImageSampler, ImageType},
     prelude::*,
-    text::InlineBox,
+    text::{ComputedTextBlock, InlineBox, TextLayoutInfo},
 };
 use gossypium::{LinkTarget, Manifest, MediaKind};
 
@@ -40,9 +41,85 @@ pub struct ReaderMedia {
     pub title: String,
     pub width: Option<u32>,
     pub height: Option<u32>,
+    /// True when this element shares a line with surrounding text.
+    pub inline: bool,
 }
 
 impl ReaderMedia {
+    /// Replace the media control with a host texture, for example a video
+    /// player's output. Update the image in place for subsequent frames.
+    /// The original button, tooltip, dimensions and entity are preserved.
+    ///
+    /// ```
+    /// use bevy::prelude::*;
+    /// use bevy_gossypium::{MediaActivated, gossypium::MediaKind};
+    ///
+    /// #[derive(Resource)]
+    /// struct VideoOutput(Handle<Image>);
+    ///
+    /// fn play(event: On<MediaActivated>, output: Res<VideoOutput>, mut commands: Commands) {
+    ///     if event.media.kind == MediaKind::Video {
+    ///         event.media.show_texture(&mut commands.entity(event.entity), output.0.clone());
+    ///     }
+    /// }
+    /// ```
+    pub fn show_texture(&self, node: &mut EntityCommands<'_>, image: Handle<Image>) {
+        #[cfg(feature = "animated-images")]
+        node.remove::<crate::animation::Playback>();
+        self.install_image(node, image);
+    }
+
+    pub(crate) fn install_image(&self, node: &mut EntityCommands<'_>, image: Handle<Image>) {
+        let width = self.width.map(|value| value as f32);
+        let height = self.height.map(|value| value as f32);
+        if self.inline {
+            node.remove::<(TextSpan, Underline)>().insert(InlineImage {
+                image,
+                width,
+                height,
+                ..default()
+            });
+        } else {
+            node.remove::<(
+                Text,
+                Underline,
+                TextLayout,
+                ComputedTextBlock,
+                TextLayoutInfo,
+            )>()
+            .insert((
+                Node {
+                    width: width.map_or(Val::Auto, Val::Px),
+                    height: height.map_or(Val::Auto, Val::Px),
+                    max_width: percent(100),
+                    align_self: AlignSelf::FlexStart,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+                ImageNode::new(image),
+            ));
+        }
+    }
+
+    /// Restore the clickable media label, for example when a player stops.
+    pub fn show_label(&self, node: &mut EntityCommands<'_>, theme: &ReaderTheme) {
+        #[cfg(feature = "animated-images")]
+        node.remove::<crate::animation::Playback>();
+        if self.inline {
+            node.remove::<(InlineImage, InlineBox)>()
+                .insert(TextSpan::new(self.label()));
+        } else {
+            node.remove::<ImageNode>().insert((
+                Text::new(self.label()),
+                Node {
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ));
+        }
+        node.insert((theme.body(), TextColor(theme.link), Underline));
+    }
+
     pub(crate) fn label(&self) -> String {
         let kind = match self.kind {
             MediaKind::Image => "Image",
@@ -133,29 +210,6 @@ impl MediaLibrary {
     }
 }
 
-pub(crate) fn fallback(
-    commands: &mut Commands,
-    entity: Entity,
-    media: &ReaderMedia,
-    inline: bool,
-    theme: &ReaderTheme,
-) {
-    let mut node = commands.entity(entity);
-    if inline {
-        node.remove::<(InlineImage, InlineBox)>()
-            .insert(TextSpan::new(media.label()));
-    } else {
-        node.remove::<ImageNode>().insert((
-            Text::new(media.label()),
-            Node {
-                flex_shrink: 0.,
-                ..default()
-            },
-        ));
-    }
-    node.insert((theme.body(), TextColor(theme.link), Underline));
-}
-
 pub(crate) fn image_failures(
     mut commands: Commands,
     mut failures: MessageReader<AssetLoadFailedEvent<Image>>,
@@ -172,7 +226,7 @@ pub(crate) fn image_failures(
             if inline.is_some_and(|image| image.image.id() == failure.id)
                 || block.is_some_and(|image| image.image.id() == failure.id)
             {
-                fallback(&mut commands, entity, source, inline.is_some(), &theme);
+                source.show_label(&mut commands.entity(entity), &theme);
             }
         }
     }

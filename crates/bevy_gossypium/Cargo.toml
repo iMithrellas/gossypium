@@ -14,13 +14,18 @@ default = []
 # Source vaults are a development input. Shipped readers only need the JSON decoder.
 markdown = ["gossypium/compiler", "bevy/multi_threaded"]
 hot-reload = ["bevy/file_watcher", "bevy/multi_threaded"]
+# Playback integrations are independent of the window, renderer and compiler.
+animated-images = ["dep:image", "bevy/multi_threaded"]
+audio = ["bevy/bevy_audio", "bevy/vorbis", "bevy/wav", "bevy/mp3", "bevy/flac"]
 # Presentation and platform choices for the example, independent of a game's renderer.
 windowed = [
     "hot-reload",
+    "animated-images",
     "bevy/bevy_ui_render",
     "bevy/bevy_winit",
     "bevy/bevy_log",
     "bevy/default_font",
+    "bevy/system_font_discovery",
     "bevy/x11",
     "bevy/jpeg",
     "bevy/webp",
@@ -32,6 +37,7 @@ bevy = { workspace = true, features = [
     "std", "async_executor", "bevy_asset", "bevy_ui", "ui_picking", "keyboard", "mouse", "png"
 ] }
 gossypium.workspace = true
+image = { version = "0.25.10", default-features = false, features = ["gif", "png"], optional = true }
 thiserror.workspace = true
 
 [dev-dependencies]
