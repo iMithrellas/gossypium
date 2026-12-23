@@ -45,6 +45,8 @@ pub(crate) struct Article<'a, 'w, 's> {
     pub renderers: &'a Renderers,
     pub server: &'a AssetServer,
     pub images: &'a mut Assets<Image>,
+    pub scope: usize,
+    pub embeds: usize,
 }
 
 #[derive(Clone)]
@@ -350,7 +352,7 @@ impl Article<'_, '_, '_> {
                         // Embedded notes have names scoped to this copy and
                         // must jump within the displayed page.
                         id: self.reader.current().unwrap_or(document).to_owned(),
-                        heading: Some(format!("fn-{name}")),
+                        heading: Some(format!("g:note-{}-{name}", self.scope)),
                     };
                     let mut note = self.link(style, &target, "");
                     note.font = theme.control();
@@ -422,7 +424,11 @@ impl Article<'_, '_, '_> {
                         .spawn((
                             Anchor {
                                 document: document.into(),
-                                id: id.clone(),
+                                id: if self.scope == 0 {
+                                    id.clone()
+                                } else {
+                                    format!("g:embed-{}-{id}", self.scope)
+                                },
                             },
                             Node {
                                 margin: UiRect::top(px(6)),
@@ -565,7 +571,7 @@ impl Article<'_, '_, '_> {
                         .spawn((
                             Anchor {
                                 document: self.reader.current().unwrap_or(document).into(),
-                                id: format!("fn-{name}"),
+                                id: format!("g:note-{}-{name}", self.scope),
                             },
                             column(4.),
                             ChildOf(parent),
@@ -603,7 +609,11 @@ impl Article<'_, '_, '_> {
                             heading: heading.clone(),
                         })),
                     ));
+                    let outer = self.scope;
+                    self.embeds += 1;
+                    self.scope = self.embeds;
                     self.nodes(block, source, children, style);
+                    self.scope = outer;
                 }
             }
         }

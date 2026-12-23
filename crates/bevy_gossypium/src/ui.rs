@@ -149,6 +149,8 @@ pub(crate) fn refresh(
                 renderers: &content.renderers,
                 server: &content.server,
                 images: &mut content.images,
+                scope: 0,
+                embeds: 0,
             }
             .render(surface.article, &document.0);
         }

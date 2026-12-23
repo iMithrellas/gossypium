@@ -79,7 +79,6 @@ struct Expansion<'a> {
     paths: &'a BTreeMap<String, String>,
     locations: &'a Locations,
     stack: Vec<(String, Option<String>)>,
-    embeds: usize,
     visited: usize,
 }
 
@@ -110,7 +109,7 @@ impl Expansion<'_> {
         }
     }
 
-    fn fill(&mut self, nodes: &mut [Node], depth: usize, scope: usize) -> Result<(), Diagnostic> {
+    fn fill(&mut self, nodes: &mut [Node], depth: usize) -> Result<(), Diagnostic> {
         if nodes.is_empty() {
             return Ok(());
         }
@@ -154,27 +153,19 @@ impl Expansion<'_> {
                             "the requested section is absent",
                         )
                     })?;
-                    self.embeds += 1;
                     *children = if heading.is_some() {
                         section_with_notes(source, content)
                     } else {
                         content.to_vec()
                     };
                     self.stack.push(key);
-                    self.fill(children, depth + 1, self.embeds)?;
+                    self.fill(children, depth + 1)?;
                     self.stack.pop();
-                    continue;
                 }
-                Node::Heading { id, .. }
-                | Node::Footnote { name: id, .. }
-                | Node::FootnoteReference { name: id }
-                    if scope > 0 =>
-                {
-                    *id = format!("embed-{scope}-{id}");
-                }
-                _ => {}
+                // Preserve local heading IDs and footnote names. Renderers
+                // scope destinations to each copy of a transclusion.
+                _ => self.fill(node.children_mut(), depth + 1)?,
             }
-            self.fill(node.children_mut(), depth + 1, scope)?;
         }
         Ok(())
     }
@@ -238,10 +229,9 @@ pub(super) fn finish(
             paths,
             locations,
             stack: vec![(id.clone(), None)],
-            embeds: 0,
             visited: 0,
         };
-        if let Err(diagnostic) = expansion.fill(&mut doc.nodes, 1, 0) {
+        if let Err(diagnostic) = expansion.fill(&mut doc.nodes, 1) {
             output.diagnostics.push(diagnostic);
             doc.nodes.clear();
         }

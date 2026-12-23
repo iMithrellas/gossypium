@@ -58,8 +58,9 @@ fn shared_vault_connects_story_to_lore_and_back() {
         r#"class="embed""#,
         "a pair of tongs",
         "Begin with a copper wire.",
-        r##"href="#g:note-1-embed-1-craft""##,
-        r#"id="g:note-1-embed-1-craft""#,
+        r##"href="#g:note-1-craft" role="doc-noteref">[craft]</a>"##,
+        r#"id="g:note-1-craft""#,
+        r#"id="g:embed-1-tools""#,
     ] {
         assert!(arrival.contains(expected), "missing {expected}");
     }

@@ -787,13 +787,14 @@ fn shared_fixture_compiles_and_navigates_through_real_bundle_loaders() {
     assert!(contains_span(&mut app, "old forge"));
     assert!(contains_span(&mut app, "tongs"));
     assert!(contains_span(&mut app, "copper wire"));
+    assert!(contains_span(&mut app, "[craft]"));
     assert!(!contains_span(&mut app, "Oil the base"));
     assert!(!contains_span(&mut app, "HIDDEN"));
     let world = app.world_mut();
     let note = world
         .query::<&Anchor>()
         .iter(world)
-        .find(|a| a.id == "fn-embed-1-craft")
+        .find(|a| a.id == "g:note-1-craft")
         .unwrap();
     assert_eq!(note.document, "arrival");
     assert!(
@@ -802,7 +803,7 @@ fn shared_fixture_compiles_and_navigates_through_real_bundle_loaders() {
             .iter(world)
             .any(|button| matches!(
                 &button.0, A::Follow(LinkTarget::Document {id, heading: Some(heading)})
-                    if id == "arrival" && heading == "fn-embed-1-craft"
+                    if id == "arrival" && heading == "g:note-1-craft"
             ))
     );
     let binding = world.query::<&Binding>().single(world).unwrap();
@@ -1004,7 +1005,7 @@ fn nested_formatting_footnotes_and_embeds_keep_their_semantics() {
         world
             .query::<&Anchor>()
             .iter(world)
-            .any(|a| a.document == "beta" && a.id == "tools")
+            .any(|a| a.document == "beta" && a.id == "g:embed-1-tools")
     );
     let note = world
         .query::<(Entity, &TextSpan)>()
@@ -1012,7 +1013,7 @@ fn nested_formatting_footnotes_and_embeds_keep_their_semantics() {
         .find_map(|(entity, text)| (text.0 == "[source]").then_some(entity))
         .unwrap();
     click(&mut app, note, PointerButton::Primary);
-    assert_eq!(reader(&app).heading(), Some("fn-source"));
+    assert_eq!(reader(&app).heading(), Some("g:note-0-source"));
     assert!(contains_span(&mut app, "[x]"));
     assert!(contains_span(&mut app, "Embedded"));
 }
@@ -1413,5 +1414,66 @@ fn host_video_output_replaces_both_kinds_of_controls_and_keeps_interactions() {
         } else {
             assert!(app.world().get::<Text>(id).unwrap().contains("Video"));
         }
+    }
+}
+
+#[test]
+fn repeated_embeds_have_separate_destinations_and_authored_note_labels() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut book = sample();
+    let note = vec![
+        S::Heading {
+            level: 2,
+            id: "tools".into(),
+            children: vec![text("Tools")],
+        },
+        S::FootnoteReference {
+            name: "credit".into(),
+        },
+        S::Footnote {
+            name: "credit".into(),
+            children: vec![text("Source")],
+        },
+    ];
+    let embed = S::Transclusion {
+        document: "beta".into(),
+        heading: None,
+        children: note.clone(),
+    };
+    let mut host = note;
+    host.extend([embed.clone(), embed]);
+    book.documents.get_mut("alpha").unwrap().nodes = host;
+    write(dir.path(), book.files().unwrap());
+    let mut app = headless(dir.path(), GossypiumPlugin::default());
+    loaded(&mut app, "alpha");
+    let world = app.world_mut();
+    let anchors = world
+        .query::<&Anchor>()
+        .iter(world)
+        .map(|anchor| anchor.id.clone())
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(anchors.len(), 6);
+    assert!(anchors.contains("tools"));
+    let mut targets = world
+        .query::<(Entity, &TextSpan, &ReaderButton)>()
+        .iter(world)
+        .filter_map(|(id, span, button)| match &button.0 {
+            A::Follow(LinkTarget::Document {
+                id: doc,
+                heading: Some(heading),
+            }) if doc == "alpha" => {
+                assert_eq!(span.0, "[credit]");
+                Some((heading.clone(), id))
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    targets.sort();
+    assert_eq!(targets.len(), 3);
+    for (scope, (heading, id)) in targets.into_iter().enumerate() {
+        assert_eq!(heading, format!("g:note-{scope}-credit"));
+        assert!(anchors.contains(&heading));
+        click(&mut app, id, PointerButton::Primary);
+        assert_eq!(reader(&app).heading(), Some(heading.as_str()));
     }
 }

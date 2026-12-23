@@ -67,6 +67,8 @@ Every JSON entry has a numeric `version`. Readers must reject unsupported versio
 
 A link's target is one of `{"kind":"document","id":"atlas","heading":null}`, `{"kind":"external","url":"https://example.org"}` or `{"kind":"asset","path":"assets/…"}`. Never use a document ID as an arbitrary path. Loaders validate IDs, relative media paths and supported URL schemes. The host should also decide whether to fetch remote media or open external links.
 
+Each `transclusion` establishes a new local scope for headings and footnotes. Its children retain the source's heading IDs and note names, including when a section is copied twice. Give each copy distinct UI destinations while showing the original labels. A footnote reference jumps within its copy. Ordinary document links still open the target document.
+
 ## Verification
 
 The [frozen reader test](../crates/gossypium/tests/wire.rs) uses the example above with the compiler feature disabled. The [engine tests](../crates/gossypium/tests/engine.rs) compile and reload a whole vault and compare results. Use `cargo test -p gossypium --no-default-features --test wire` to exercise the runtime alone.

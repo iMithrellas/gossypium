@@ -293,7 +293,9 @@ fn headings_select_subtrees_and_cycles_are_reported() {
             _ => None,
         })
         .collect();
-    assert_ne!(anchors[0], anchors[2]);
+    // Both copies keep the original anchor. Each renderer supplies its
+    // own per-copy destinations, without altering the underlying document.
+    assert_eq!(anchors, ["part", "sub", "part", "sub"]);
     let cyclic = compile(&[
         ("One.md", &published("one", "![[Two]]")),
         ("Two.md", &published("two", "![[One]]")),
@@ -599,18 +601,21 @@ fn section_transclusions_include_referenced_footnotes_from_outside_the_section()
     assert_eq!(text.matches("A detail.").count(), 2);
     assert_eq!(text.matches("Another detail.").count(), 2);
     assert!(!text.contains("Not selected") && !text.contains("Unused"));
-    let all = flattened(nodes);
-    let names = all
-        .iter()
-        .filter_map(|node| match node {
-            Node::Footnote { name, .. } => Some(name),
-            _ => None,
-        })
-        .collect::<std::collections::BTreeSet<_>>();
-    assert_eq!(names.len(), 4);
-    for node in all {
-        if let Node::FootnoteReference { name } = node {
-            assert!(names.contains(name));
+    assert_eq!(nodes.len(), 2);
+    for embed in nodes {
+        let all = flattened(embed.children());
+        let names = all
+            .iter()
+            .filter_map(|node| match node {
+                Node::Footnote { name, .. } => Some(name.as_str()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(names, ["a", "b"]);
+        for node in all {
+            if let Node::FootnoteReference { name } = node {
+                assert!(names.contains(&name.as_str()));
+            }
         }
     }
 }
