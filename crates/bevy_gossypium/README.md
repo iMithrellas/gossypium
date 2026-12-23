@@ -30,7 +30,7 @@ bevy_gossypium = { git = "file:///absolute/path/to/gossypium", rev = "<commit>" 
 
 For a shared checkout, use the HTTPS URL of a Git repository containing that revision instead of the local file URL. The plugin re-exports its exact core as `bevy_gossypium::gossypium`. This avoids a second copy of the core's Rust types in your game.
 
-```rust
+```rust,no_run
 use bevy::prelude::*;
 use bevy_gossypium::{GossypiumPlugin, ReaderAction, ReaderControls, ReaderTheme};
 

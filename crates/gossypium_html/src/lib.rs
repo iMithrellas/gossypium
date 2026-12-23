@@ -1,7 +1,4 @@
-//! Static, in-memory HTML rendering for a published Gossypium bundle.
-//!
-//! The renderer never opens a vault. Merge the returned files with the media
-//! files of the **same** compilation before publishing the complete snapshot.
+#![doc = include_str!("../README.md")]
 #![forbid(unsafe_code)]
 
 mod catalog;

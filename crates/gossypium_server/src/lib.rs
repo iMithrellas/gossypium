@@ -1,8 +1,4 @@
-//! Serve a complete, filtered publication from memory with optional live reload.
-//!
-//! Construct a [`Server`] with the same compiler and renderer used for static
-//! publication. Embed its [router](Server::router) in an Axum application or
-//! give [`Server::serve`] a bound Tokio listener to run the development loop.
+#![doc = include_str!("../README.md")]
 #![forbid(unsafe_code)]
 
 mod http;
@@ -105,6 +101,10 @@ impl Snapshot {
 
 /// A compiler cache and its last successful site. HTTP handlers only receive
 /// the snapshot channel, so they cannot read source files or diagnostics.
+///
+/// Construct a [`Server`] with the compiler and renderer used for static
+/// publication. Embed its [router](Server::router) in an Axum application or
+/// give [`Server::serve`] a bound Tokio listener to run the development loop.
 pub struct Server {
     root: PathBuf,
     compiler: Compiler,

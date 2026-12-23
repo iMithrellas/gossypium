@@ -3,7 +3,7 @@
 `gossypium_server` builds an Axum router over a profile-filtered website.
 It never mounts a directory. Only the files produced by the HTML renderer
 and the reachable media from that compilation enter the HTTP snapshot.
-The [CLI](../gossypium_cli/README.md) provides the `gossypium serve` command.
+The `gossypium_cli` crate provides the `gossypium serve` command.
 
 ## Embed a server
 

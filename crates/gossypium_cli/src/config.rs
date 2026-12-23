@@ -104,6 +104,10 @@ impl Site {
 }
 
 /// Resolved configuration for exactly one profile. Paths are absolute.
+///
+/// Use [`Settings::load`] with [`Overrides`] to apply the CLI's configuration
+/// rules in a host application. [`Settings::compile`] is read-only and
+/// [`Settings::build`] installs a new site, bundle or both.
 pub struct Settings {
     /// Source vault. Compilation never edits it.
     pub content: PathBuf,

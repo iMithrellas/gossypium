@@ -1,8 +1,4 @@
-//! Configuration, validation and complete publication for Gossypium.
-//!
-//! Use [`Settings::load`] with [`Overrides`] to apply the CLI's configuration
-//! rules in a host application. [`Settings::compile`] is read-only and
-//! [`Settings::build`] installs a new site, bundle or both.
+#![doc = include_str!("../README.md")]
 #![forbid(unsafe_code)]
 
 mod config;

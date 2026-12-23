@@ -1,20 +1,4 @@
-//! Native Bevy UI for Gossypium bundles.
-//!
-//! Add [`GossypiumPlugin`] after Bevy's asset plugins, and spawn a UI camera in
-//! the host. The plugin owns one reader per app. [`ReaderAction`] messages are
-//! shared by the default controls and hosts. [`ReaderAppExt`] binds custom
-//! semantic nodes to ordinary Bevy entities, resources and observers.
-//!
-//! ```no_run
-//! use bevy::prelude::*;
-//! use bevy_gossypium::GossypiumPlugin;
-//!
-//! App::new()
-//!     .add_plugins(DefaultPlugins)
-//!     .add_plugins(GossypiumPlugin::new("manual/index.gossypium"))
-//!     .add_systems(Startup, |mut commands: Commands| { commands.spawn(Camera2d); })
-//!     .run();
-//! ```
+#![doc = include_str!("../README.md")]
 #![forbid(unsafe_code)]
 
 #[cfg(feature = "animated-images")]
@@ -67,6 +51,22 @@ pub enum ReaderSet {
 }
 
 /// A reusable reader. The host retains control of windows, cameras and rendering.
+///
+/// Add [`GossypiumPlugin`] after Bevy's asset plugins, and spawn a UI camera in
+/// the host. The plugin owns one reader per app. [`ReaderAction`] messages are
+/// shared by the default controls and hosts. [`ReaderAppExt`] binds custom
+/// semantic nodes to ordinary Bevy entities, resources and observers.
+///
+/// ```no_run
+/// use bevy::prelude::*;
+/// use bevy_gossypium::GossypiumPlugin;
+///
+/// App::new()
+///     .add_plugins(DefaultPlugins)
+///     .add_plugins(GossypiumPlugin::new("manual/index.gossypium"))
+///     .add_systems(Startup, |mut commands: Commands| { commands.spawn(Camera2d); })
+///     .run();
+/// ```
 pub struct GossypiumPlugin {
     index: Option<AssetPath<'static>>,
     start: Option<String>,
