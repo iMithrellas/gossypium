@@ -614,3 +614,55 @@ fn section_transclusions_include_referenced_footnotes_from_outside_the_section()
         }
     }
 }
+
+#[test]
+fn yaml_value_diagnostics_point_at_the_top_level_field_including_quoted_keys() {
+    let source = "---\r\npublish: true\r\nnested:\r\n  id: valid\r\n'id': bad/id\r\n---\r\n# Title";
+    let out = compile(&[("Entry.md", source)]);
+    let error = &out.diagnostics[0];
+    assert_eq!(
+        (error.code, error.line, error.column),
+        ("document-id", 5, 7)
+    );
+    let out = compile(&[
+        ("A.md", &published("same", "x")),
+        ("B.md", &source.replace("bad/id", "same")),
+    ]);
+    let error = &out.diagnostics[0];
+    assert_eq!(
+        (error.code, error.line, error.column),
+        ("duplicate-id", 5, 7)
+    );
+    let out = compile(&[(
+        "Entry.md",
+        "---\npublish: true\ntags: [ok]\narc: '[[hidden]]'\n---\nTitle",
+    )]);
+    let error = &out.diagnostics[0];
+    assert_eq!(
+        (error.code, error.line, error.column),
+        ("navigation-metadata", 4, 6)
+    );
+}
+
+#[test]
+fn comment_removal_preserves_source_columns_for_following_diagnostics() {
+    let line = "Čaj %%猫%% / %%first%%%%second%% [[Missing]]";
+    let tail = "第二行 %% [[Another missing]]";
+    let body = format!(":::only staff\nHidden\n:::\n{line}\n\nAn %%editor's note\n{tail}");
+    let out = compile(&[("Entry.md", &published("entry", &body))]);
+    assert_eq!(out.diagnostics.len(), 2, "{:?}", out.diagnostics);
+    for (diagnostic, (row, source)) in out.diagnostics.iter().zip([(8, line), (11, tail)]) {
+        let (prefix, _) = source.split_once("[[").unwrap();
+        assert_eq!(diagnostic.code, "missing-reference");
+        assert_eq!(
+            (diagnostic.line, diagnostic.column),
+            (row, prefix.chars().count() + 1)
+        );
+    }
+    let out = compile(&[("Entry.md", &published("entry", "Čaj %%unfinished"))]);
+    let diagnostic = &out.diagnostics[0];
+    assert_eq!(
+        (diagnostic.code, diagnostic.line, diagnostic.column),
+        ("comment", 5, 5)
+    );
+}

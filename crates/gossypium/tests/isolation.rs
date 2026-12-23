@@ -272,3 +272,83 @@ detail: { "[[HIDDEN_KEY]]": "A name" }
         );
     }
 }
+
+#[test]
+fn indented_yaml_markers_cannot_end_the_header_or_publish_an_embedded_draft() {
+    for marker in ["---", "..."] {
+        let private = format!(
+            "---\npublish: true\nnotes: |\n  Review\n  {marker}\n  PRIVATE_FIELD\nvisibility: staff\n---\n# PRIVATE_BODY\n![[sealed.png]]"
+        );
+        let visible = b"---\npublish: true\nid: guide\n---\n# Guide\n\n![[Draft]]\n\nWelcome.";
+        let mut files = Files::from([
+            ("Guide.md".into(), visible.to_vec()),
+            ("Draft.md".into(), private.into_bytes()),
+            ("sealed.png".into(), b"PRIVATE_IMAGE".to_vec()),
+        ]);
+        let public = Compiler::default().compile_sources(&files).unwrap();
+        assert!(public.diagnostics.is_empty(), "{:?}", public.diagnostics);
+        assert!(public.assets.is_empty());
+        assert_eq!(public.bundle.manifest.order, ["guide"]);
+        let staff = Compiler::new(Profile {
+            levels: vec!["staff".into()],
+            export_metadata: vec!["notes".into()],
+            ..Profile::default()
+        })
+        .compile_sources(&files)
+        .unwrap();
+        assert_eq!(staff.bundle.documents.len(), 2);
+        assert_eq!(staff.assets.len(), 1);
+        assert!(staff.bundle.documents.values().any(|doc| {
+            doc.metadata
+                .get("notes")
+                .is_some_and(|notes| notes == &format!("Review\n{marker}\nPRIVATE_FIELD\n"))
+        }));
+        files.insert(
+            "Guide.md".into(),
+            b"---\npublish: true\nid: guide\n---\n# Guide\n\nWelcome.".to_vec(),
+        );
+        let without_embed = Compiler::default().compile_sources(&files).unwrap();
+        assert_eq!(
+            public.bundle_files().unwrap(),
+            without_embed.bundle_files().unwrap()
+        );
+    }
+}
+
+#[test]
+fn legacy_publication_spelling_cannot_bypass_filters_or_export_controls() {
+    let source = Files::from([
+        ("Book.md".into(), b" --- \nPublish: TRUE\nTitle: Legacy\nTYPE: chapter\nID: book\nVisibility: public\nAlias: PRIVATE_ALIAS\nHostKey: v\nhostkey: w\n---\nWelcome".to_vec()),
+        ("Denied.md".into(), b"---\nPUBLISH: false\n---\nPRIVATE_DRAFT".to_vec()),
+        ("Internal.md".into(), b"---\nPublish: true\nVISIBILITY: staff\n---\nPRIVATE_ENTRY".to_vec()),
+    ]);
+    for require_publish in [true, false] {
+        let policy = Profile {
+            require_publish,
+            export_metadata: ["Publish", "Visibility", "Alias", "HostKey", "hostkey"]
+                .map(String::from)
+                .to_vec(),
+            ..Profile::default()
+        };
+        let build = Compiler::new(policy).compile_sources(&source).unwrap();
+        assert!(build.diagnostics.is_empty(), "{:?}", build.diagnostics);
+        assert_eq!(build.bundle.manifest.order, ["book"]);
+        let page = &build.bundle.manifest.documents["book"];
+        assert_eq!(page.title, "Legacy");
+        assert_eq!(page.section, gossypium::Section::Chapter);
+        let meta = &build.bundle.documents["book"].metadata;
+        assert_eq!(meta.len(), 2);
+        assert_eq!(meta["HostKey"], "v");
+        assert_eq!(meta["hostkey"], "w");
+        for bytes in build.bundle_files().unwrap().values() {
+            assert!(!String::from_utf8_lossy(bytes).contains("PRIVATE"));
+        }
+    }
+    let conflict = Files::from([(
+        "Conflict.md".into(),
+        b"---\npublish: true\nPublish: false\n---\nPRIVATE".to_vec(),
+    )]);
+    let build = Compiler::default().compile_sources(&conflict).unwrap();
+    assert_eq!(build.diagnostics[0].code, "duplicate-field");
+    assert!(build.bundle_files().is_err());
+}

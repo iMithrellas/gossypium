@@ -1,5 +1,9 @@
-use crate::{Diagnostic, Metadata, Profile, Severity};
+use std::collections::BTreeMap;
+
 use serde_json::Value;
+use serde_saphyr::Spanned;
+
+use crate::{Diagnostic, Metadata, Profile, Severity};
 
 pub(super) fn failure(
     path: &str,
@@ -7,45 +11,106 @@ pub(super) fn failure(
     code: &'static str,
     message: impl Into<String>,
 ) -> Diagnostic {
+    failure_at(path, (line, 1), code, message)
+}
+
+pub(super) fn failure_at(
+    path: &str,
+    (line, column): (usize, usize),
+    code: &'static str,
+    message: impl Into<String>,
+) -> Diagnostic {
     Diagnostic {
         path: path.into(),
         line,
-        column: 1,
+        column,
         code,
         message: message.into(),
         severity: Severity::Error,
     }
 }
 
+#[derive(Default)]
+pub(super) struct Frontmatter {
+    pub fields: Metadata,
+    positions: BTreeMap<String, (usize, usize)>,
+}
+
+impl Frontmatter {
+    pub fn position(&self, key: &str) -> (usize, usize) {
+        self.positions.get(key).copied().unwrap_or((1, 1))
+    }
+}
+
+// Keep the Go reader's case-insensitive built-in fields. Leave arbitrary
+// application metadata untouched, including the case of nested keys.
+fn canonical_key(key: &str) -> &str {
+    [
+        "publish",
+        "visibility",
+        "title",
+        "type",
+        "id",
+        "alias",
+        "aliases",
+        "arc",
+        "order",
+        "chapter",
+    ]
+    .into_iter()
+    .find(|name| name.eq_ignore_ascii_case(key))
+    .unwrap_or(key)
+}
+
 pub(super) fn frontmatter<'a>(
     path: &str,
     source: &'a str,
-) -> Result<(Metadata, &'a str, usize), Diagnostic> {
+) -> Result<(Frontmatter, &'a str, usize), Diagnostic> {
     let source = source.strip_prefix('\u{feff}').unwrap_or(source);
     let mut lines = source.split_inclusive('\n');
     let Some(open) = lines.next().filter(|s| s.trim() == "---") else {
-        return Ok((Metadata::new(), source, 0));
+        return Ok((Frontmatter::default(), source, 0));
     };
     let mut end = open.len();
     for (number, line) in lines.enumerate() {
-        if matches!(line.trim(), "---" | "...") {
+        // An indented marker can be part of a YAML block scalar. Closing
+        // early would publish later metadata and bypass visibility fields.
+        if matches!(line.trim_end(), "---" | "...") {
             let raw = &source[open.len()..end];
-            let metadata = if raw.trim().is_empty() {
-                Metadata::new()
-            } else {
-                serde_saphyr::from_str::<Metadata>(raw).map_err(|error| {
-                    let location = error.location();
-                    let line = location.as_ref().map_or(2, |l| l.line() as usize + 1);
-                    let mut diagnostic = failure(
-                        path,
-                        line,
-                        "frontmatter",
-                        format!("invalid YAML mapping: {error}"),
-                    );
-                    diagnostic.column = location.map_or(1, |l| (l.column() as usize).max(1));
-                    diagnostic
-                })?
-            };
+            let mut metadata = Frontmatter::default();
+            if !raw.trim().is_empty() {
+                let values = serde_saphyr::from_str::<BTreeMap<String, Spanned<Value>>>(raw)
+                    .map_err(|error| {
+                        let location = error.location();
+                        let line = location.as_ref().map_or(2, |l| l.line() as usize + 1);
+                        let column = location.map_or(1, |l| (l.column() as usize).max(1));
+                        failure_at(
+                            path,
+                            (line, column),
+                            "frontmatter",
+                            format!("invalid YAML mapping: {error}"),
+                        )
+                    })?;
+                for (key, field) in values {
+                    let name = canonical_key(&key);
+                    let at = field.referenced;
+                    let position = (at.line() as usize + 1, (at.column() as usize).max(1));
+                    if metadata.fields.contains_key(name) {
+                        return Err(failure_at(
+                            path,
+                            position,
+                            "duplicate-field",
+                            format!(
+                                "declare {name} only once. Built-in field names are case-insensitive"
+                            ),
+                        ));
+                    }
+                    if matches!(name, "id" | "title" | "arc") {
+                        metadata.positions.insert(name.into(), position);
+                    }
+                    metadata.fields.insert(name.into(), field.value);
+                }
+            }
             return Ok((metadata, &source[end + line.len()..], number + 2));
         }
         end += line.len();
@@ -59,11 +124,11 @@ pub(super) fn frontmatter<'a>(
 }
 
 fn lookup<'a>(fields: &'a Metadata, key: &str) -> Option<&'a Value> {
-    if let Some(value) = fields.get(key) {
+    if let Some(value) = fields.get(canonical_key(key)) {
         return Some(value);
     }
     let mut names = key.split('.');
-    let mut field = fields.get(names.next()?)?;
+    let mut field = fields.get(canonical_key(names.next()?))?;
     for name in names {
         field = field.get(name)?;
     }
@@ -90,20 +155,24 @@ pub(super) fn plain_field(s: &str) -> bool {
 impl Profile {
     /// Apply document policy independently of Markdown parsing.
     pub fn allows(&self, fields: &Metadata) -> bool {
-        let publish = match fields.get("publish") {
-            Some(Value::Bool(b)) => *b,
-            Some(_) => false,
-            None => !self.require_publish,
-        };
+        // Also check the original spelling here for callers constructing
+        // Metadata directly. An explicit denial always wins.
+        let mut publish = !self.require_publish;
+        for (key, value) in fields {
+            if key.eq_ignore_ascii_case("publish") {
+                if value != &Value::Bool(true) {
+                    return false;
+                }
+                publish = true;
+            } else if key.eq_ignore_ascii_case("visibility") && !matches_value(value, &self.levels)
+            {
+                return false;
+            }
+        }
         let matches = |(key, values): (&String, &Vec<String>)| {
             lookup(fields, key).is_some_and(|field| matches_value(field, values))
         };
-        publish
-            && fields
-                .get("visibility")
-                .is_none_or(|v| matches_value(v, &self.levels))
-            && self.include.iter().all(matches)
-            && !self.exclude.iter().any(matches)
+        publish && self.include.iter().all(matches) && !self.exclude.iter().any(matches)
     }
 
     /// Keep exported metadata literal. Do not copy unresolved rich text or control fields.
@@ -121,7 +190,7 @@ impl Profile {
             .filter_map(|key| {
                 if !plain_field(key)
                     || matches!(
-                        key.split('.').next(),
+                        key.split('.').next().map(canonical_key),
                         Some("publish" | "visibility" | "aliases" | "alias")
                     )
                 {
@@ -151,37 +220,73 @@ fn in_code(ranges: &[std::ops::Range<usize>], offset: usize) -> bool {
     ranges.get(i).is_some_and(|range| range.contains(&offset))
 }
 
-fn remove_comments(path: &str, body: &str, skipped: usize) -> Result<String, Diagnostic> {
+/// Per line, record where characters were removed from the visible text.
+/// Neither the comments themselves nor their lengths enter the bundle.
+#[derive(Default)]
+pub(super) struct RemovedColumns(BTreeMap<usize, Vec<(usize, usize)>>);
+
+impl RemovedColumns {
+    pub fn before(&self, row: usize, byte: usize) -> usize {
+        self.0
+            .get(&row)
+            .into_iter()
+            .flatten()
+            .take_while(|(at, _)| *at <= byte)
+            .map(|(_, count)| count)
+            .sum()
+    }
+}
+
+fn remove_comments(
+    path: &str,
+    body: &str,
+    skipped: usize,
+) -> Result<(String, RemovedColumns), Diagnostic> {
+    let mut removed = RemovedColumns::default();
     if !body.contains("%%") {
-        return Ok(body.into());
+        return Ok((body.into(), removed));
     }
     let ranges = literals(body);
-    let mut output = String::new();
-    let mut copied = 0;
+    let mut output = String::with_capacity(body.len());
+    let mut offset = 0;
     let mut opening = None;
-    for (offset, _) in body.match_indices("%%") {
-        if in_code(&ranges, offset) {
-            continue;
+    for (row, line) in body.split_inclusive('\n').enumerate() {
+        let start = output.len();
+        let mut cursor = 0;
+        for (at, _) in line.match_indices("%%") {
+            if in_code(&ranges, offset + at) {
+                continue;
+            }
+            if opening.take().is_some() {
+                let width = line[cursor..at + 2].chars().count();
+                removed
+                    .0
+                    .entry(row)
+                    .or_default()
+                    .push((output.len() - start, width));
+                cursor = at + 2;
+            } else {
+                output.push_str(&line[cursor..at]);
+                opening = Some((row, &line[..at]));
+                cursor = at;
+            }
         }
-        if let Some(start) = opening.take() {
-            output.extend(body[start..offset].chars().filter(|c| *c == '\n'));
-            copied = offset + 2;
-        } else {
-            output.push_str(&body[copied..offset]);
-            opening = Some(offset);
+        if opening.is_none() {
+            output.push_str(&line[cursor..]);
+        } else if line.ends_with('\n') {
+            output.push('\n');
         }
+        offset += line.len();
     }
-    if let Some(start) = opening {
-        let line = skipped + body[..start].matches('\n').count() + 1;
-        return Err(failure(
+    if let Some((row, prefix)) = opening {
+        return Err(failure_at(
             path,
-            line,
+            (skipped + row + 1, prefix.chars().count() + 1),
             "comment",
             "close this Obsidian comment with %%",
         ));
     }
-    output.push_str(&body[copied..]);
-    Ok(output)
+    Ok((output, removed))
 }
 
 /// Remove excluded text before Markdown can resolve reference definitions or footnotes.
@@ -191,10 +296,10 @@ pub(super) fn sections(
     body: &str,
     skipped: usize,
     profile: &Profile,
-) -> Result<String, Diagnostic> {
-    let body = remove_comments(path, body, skipped)?;
+) -> Result<(String, RemovedColumns), Diagnostic> {
+    let (body, removed) = remove_comments(path, body, skipped)?;
     if !body.contains(":::") {
-        return Ok(body);
+        return Ok((body, removed));
     }
     let ranges = literals(&body);
     let mut out = String::with_capacity(body.len());
@@ -253,5 +358,5 @@ pub(super) fn sections(
             "close this :::only region with ::: on its own line",
         ));
     }
-    Ok(out)
+    Ok((out, removed))
 }

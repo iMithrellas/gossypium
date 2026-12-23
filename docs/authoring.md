@@ -30,6 +30,8 @@ Check the new progression curve.
 
 The default profile requires the YAML boolean `publish: true` and allows documents with no visibility or with the level `public`. An explicit false always excludes the file. A profile can set `require_publish = false` for a vault that uses only visibility. **That setting also admits unlabelled files** unless you require a metadata field. For a visibility-only vault you can set `include = { visibility = ["public"] }` as well. Choose the root carefully.
 
+Place the opening marker on the first line and the closing `---` or `...` at the start of its line. Indented markers inside YAML block scalars stay in that field. Built-in top-level keys (`publish`, `visibility`, `title`, `type`, `id`, `alias`, `aliases`, `arc`, `order` and `chapter`) are case-insensitive. Declare each once. Custom keys retain their spelling.
+
 Levels are author-defined strings with exact, case-sensitive matches. They have no implicit rank or inheritance. A visibility list or an `:::only` line matches if any listed level is enabled. Separate names with spaces or commas. Nested sections must satisfy all enclosing conditions. Put each directive on a line by itself. End a region with `:::`. A missing delimiter prevents publication. Obsidian `%% comments %%` stay out of artifacts. Within Markdown code spans and fenced code, those markers are examples and are displayed literally.
 
 ```toml

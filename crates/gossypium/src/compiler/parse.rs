@@ -4,7 +4,9 @@ use percent_encoding::percent_decode_str;
 use pulldown_cmark::{Event, LinkType, Options, Parser, Tag, TagEnd, TextMergeWithOffset};
 use serde_json::Value;
 
-use super::filter::{failure, frontmatter, plain_field, sections};
+use super::filter::{
+    Frontmatter, RemovedColumns, failure, failure_at, frontmatter, plain_field, sections,
+};
 use crate::{Diagnostic, DocumentInfo, Heading, Metadata, Profile, Section, bundle::valid_id};
 
 /// Filename and heading normalization compatible with legacy links, including Unicode text.
@@ -68,9 +70,11 @@ pub(super) struct Parsed {
 
 pub(super) struct Page {
     pub info: DocumentInfo,
+    pub id_position: (usize, usize),
     pub metadata: Metadata,
     pub events: Vec<Spanned>,
     body: String,
+    removed: RemovedColumns,
     starts: Vec<usize>,
     skipped: usize,
 }
@@ -85,6 +89,7 @@ impl Page {
             .body
             .get(self.starts[row]..offset)
             .map_or(1, |s| s.chars().count() + 1);
+        let column = column + self.removed.before(row, offset - self.starts[row]);
         (self.skipped + row + 1, column)
     }
 }
@@ -171,15 +176,16 @@ fn headings(events: &mut Vec<Spanned>) -> (Option<String>, Vec<Heading>) {
 
 fn summary(
     path: &str,
-    meta: &Metadata,
+    header: &Frontmatter,
     title: Option<String>,
     headings: Vec<Heading>,
 ) -> Result<DocumentInfo, Diagnostic> {
+    let meta = &header.fields;
     for key in ["title", "arc"] {
         if field(meta, key).is_some_and(|s| !plain_field(s)) {
-            return Err(failure(
+            return Err(failure_at(
                 path,
-                2,
+                header.position(key),
                 "navigation-metadata",
                 format!(
                     "use plain text for {key}. Put links, comments and conditional sections in the body"
@@ -192,9 +198,9 @@ fn summary(
         None => format!("doc-{}", &hash[..24]),
         Some(Value::String(s)) if valid_id(s) => s.clone(),
         _ => {
-            return Err(failure(
+            return Err(failure_at(
                 path,
-                2,
+                header.position("id"),
                 "document-id",
                 "id must contain 1–128 ASCII letters, numbers, underscores or hyphens",
             ));
@@ -269,15 +275,15 @@ pub(super) fn parse(path: &str, bytes: &[u8], profile: &Profile) -> Result<Parse
             + 1;
         failure(path, line, "encoding", "save this Markdown file as UTF-8")
     })?;
-    let (meta, body, skipped) = frontmatter(path, source)?;
-    let aliases = aliases(&meta);
-    if !profile.allows(&meta) {
+    let (header, body, skipped) = frontmatter(path, source)?;
+    let aliases = aliases(&header.fields);
+    if !profile.allows(&header.fields) {
         return Ok(Parsed {
             aliases,
             page: None,
         });
     }
-    let body = sections(path, body, skipped, profile)?;
+    let (body, removed) = sections(path, body, skipped, profile)?;
     let mut starts = vec![0];
     starts.extend(body.match_indices('\n').map(|(i, _)| i + 1));
     let options = Options::ENABLE_TABLES
@@ -317,15 +323,17 @@ pub(super) fn parse(path: &str, bytes: &[u8], profile: &Profile) -> Result<Parse
         events.push((event.into_static(), range));
     }
     let (title, headings) = headings(&mut events);
-    let info = summary(path, &meta, title, headings)?;
-    let metadata = profile.exported(&meta);
+    let info = summary(path, &header, title, headings)?;
+    let metadata = profile.exported(&header.fields);
     Ok(Parsed {
         aliases,
         page: Some(Page {
             info,
+            id_position: header.position("id"),
             metadata,
             events,
             body,
+            removed,
             starts,
             skipped,
         }),

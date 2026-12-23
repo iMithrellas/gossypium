@@ -116,7 +116,12 @@ impl Reader<'_, '_, '_> {
                     if matches!(tag, Tag::Paragraph | Tag::HtmlBlock) {
                         split_paragraph(children, &mut out);
                     } else {
-                        out.push(self.container(at, tag, children)?);
+                        let node = self.container(at, tag, children)?;
+                        // A suppressed unlabelled embed contributes no
+                        // element or empty paragraph to the visible tree.
+                        if !matches!(&node, Node::Text { text } if text.is_empty()) {
+                            out.push(node);
+                        }
                     }
                 }
                 Event::Code(text) => out.push(Node::Code {

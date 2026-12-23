@@ -126,9 +126,9 @@ impl Compiler {
             };
             let mut info = page.info.clone();
             if let Some(other) = paths.get(&info.id) {
-                output.diagnostics.push(filter::failure(
+                output.diagnostics.push(filter::failure_at(
                     path,
-                    2,
+                    page.id_position,
                     "duplicate-id",
                     format!(
                         "id {:?} is already used by {other}. Choose a unique id",
