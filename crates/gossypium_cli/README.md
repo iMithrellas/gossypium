@@ -14,8 +14,12 @@ gossypium init my-book
 cd my-book
 gossypium validate --strict
 gossypium build --format both
-gossypium serve --addr 127.0.0.1:8080
+gossypium build --profile wiki
+gossypium build --profile game
+gossypium serve --profile novel --addr 127.0.0.1:8080
 ```
+
+The starter config writes separate directories under `dist/`. The default `public` and `novel` profiles use the reader layout, and `wiki` opens the reference index with lore links enabled. All three select public content. The `game` profile also accepts the `game` visibility level, exports `type` and `tags`, and builds HTML and a native bundle together. Each profile still requires `publish: true`. Deploy only the intended subdirectory.
 
 Open [the chapter index](http://127.0.0.1:8080/chapters) and edit
 `content/Story/Welcome.md`. The development server polls every two seconds.

@@ -1,5 +1,4 @@
 content = "content"
-output = "dist"
 profile = "public"
 format = "html"
 addr = "127.0.0.1:8080"
@@ -10,6 +9,30 @@ title = "Gossypium"
 layout = "reader"
 lore = true
 
+# Each build replaces its entire output directory. Publish only one profile.
 [profiles.public]
+output = "dist/public"
 levels = ["public"]
 require_publish = true
+
+[profiles.novel]
+output = "dist/novel"
+levels = ["public"]
+
+[profiles.wiki]
+output = "dist/wiki"
+levels = ["public"]
+
+[profiles.wiki.site]
+layout = "wiki"
+lore = false
+
+[profiles.game]
+output = "dist/game"
+levels = ["public", "game"]
+format = "both"
+export_metadata = ["type", "tags"]
+
+[profiles.game.site]
+layout = "wiki"
+lore = false

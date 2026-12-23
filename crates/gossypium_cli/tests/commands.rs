@@ -55,7 +55,7 @@ fn init_validate_build_and_compile_are_real_commands() {
     assert!(!book.join("dist").exists());
 
     run(cli(&book).arg("build"), true);
-    let dist = book.join("dist");
+    let dist = book.join("dist/public");
     let html = fs::read_to_string(dist.join("chapters/welcome/index.html")).unwrap();
     assert!(html.contains("Welcome") && html.contains("beacon"));
     assert!(!html.contains("/_events/content"));
@@ -87,6 +87,43 @@ fn init_validate_build_and_compile_are_real_commands() {
         true,
     );
     assert_eq!(snapshot(&cwd.join("existing/content")), "note.mdAuthored");
+}
+
+#[test]
+fn starter_profiles_publish_side_by_side_from_one_vault() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    run(cli(root).arg("init"), true);
+    write(
+        root,
+        "content/Wiki/Gate.md",
+        "---\npublish: true\nvisibility: game\nid: gate\n---\n# Hidden gate\nGame-only detail.",
+    );
+    for profile in ["game", "wiki", "novel", "public"] {
+        run(
+            cli(root).args(["build", "--profile", profile, "--strict"]),
+            true,
+        );
+    }
+    let dist = root.join("dist");
+    for profile in ["public", "novel", "wiki", "game"] {
+        let output = dist.join(profile);
+        let home = fs::read_to_string(output.join("index.html")).unwrap();
+        let layout = if matches!(profile, "game" | "wiki") {
+            "wiki"
+        } else {
+            "reader"
+        };
+        assert!(home.contains(&format!("data-layout=\"{layout}\"")));
+        assert_eq!(output.join(MANIFEST_PATH).is_file(), profile == "game");
+        assert_eq!(
+            snapshot(&output).contains("Game-only detail"),
+            profile == "game"
+        );
+    }
+    let book = Bundle::load(dist.join("game")).unwrap();
+    assert_eq!(book.documents.len(), 3);
+    assert_eq!(book.documents["lighthouse"].metadata["type"], "wiki");
 }
 
 #[test]

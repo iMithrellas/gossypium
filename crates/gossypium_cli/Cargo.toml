@@ -9,6 +9,9 @@ repository.workspace = true
 [[bin]]
 name = "gossypium"
 path = "src/main.rs"
+# The CLI library provides the API docs. Reserve the gossypium rustdoc
+# directory for the core crate, which shares the executable's name.
+doc = false
 
 [dependencies]
 gossypium = { workspace = true, features = ["compiler"] }
