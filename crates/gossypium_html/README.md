@@ -98,3 +98,10 @@ Authenticate readers and select a complete profile snapshot in the host before s
 ## Checks
 
 Run `cargo test -p gossypium_html` for the typed node regressions and compiler tests against `fixtures/shared`. Run `cargo bench -p gossypium_html --bench render` for Criterion throughput over a prebuilt 4,096-paragraph document. The timed loop renders the whole site, including the search script, and excludes Markdown compilation.
+
+The browser regression test uses Node.js 22 or later, Chrome or Chromium and a matching ChromeDriver on the path. Set `CHROME_BIN` or `CHROMEDRIVER` for nonstandard locations. CI uses the browsers and drivers on the [Ubuntu 24.04 runner](https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md#browsers-and-drivers). The test starts its own loopback servers, edits a temporary vault copy and opens a second publication from disk. It uses a fresh browser profile and needs no npm packages.
+
+```sh
+cargo build --locked -p gossypium_cli
+node --test crates/gossypium_html/tests/browser.mjs
+```

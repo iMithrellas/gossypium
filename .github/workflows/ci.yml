@@ -14,7 +14,7 @@ env:
 
 jobs:
   rust:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
         with:
@@ -29,6 +29,11 @@ jobs:
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
       - run: cargo test --locked --workspace --all-features
       - run: cargo build --locked --workspace --all-targets --all-features
+      - name: Exercise hosted and offline pages in Chrome
+        run: |
+          export CHROME_BIN="$(command -v google-chrome)"
+          export CHROMEDRIVER="$CHROMEWEBDRIVER/chromedriver"
+          node --test crates/gossypium_html/tests/browser.mjs
       - name: Open the raw game vault in Bevy
         run: target/debug/examples/standalone --markdown --smoke
       - name: Verify the parser-free runtime
