@@ -1,0 +1,17 @@
+content = "content"
+profile = "wiki"
+
+[site]
+title = "The Salt Stair"
+layout = "wiki"
+lore = false
+
+[profiles.wiki]
+output = "dist/wiki"
+levels = ["players"]
+export_metadata = ["type", "tags"]
+
+[profiles.gm]
+output = "dist/gm"
+levels = ["players", "gm"]
+export_metadata = ["type", "tags", "difficulty"]

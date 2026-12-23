@@ -1,0 +1,18 @@
+content = "content"
+profile = "game"
+
+[site]
+title = "The Foundry Handbook"
+layout = "wiki"
+lore = false
+
+[profiles.game]
+levels = ["public", "game"]
+export_metadata = ["type", "tags", "equipment"]
+format = "both"
+output = "dist/game"
+
+[profiles.testing]
+levels = ["public", "game", "testing"]
+format = "both"
+output = "dist/testing"

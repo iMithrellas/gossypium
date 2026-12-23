@@ -1,4 +1,4 @@
-//! Shared semantic documents, bundle reader and optional Markdown compiler.
+#![doc = include_str!("../README.md")]
 #![forbid(unsafe_code)]
 
 mod bundle;
@@ -12,3 +12,8 @@ pub use model::*;
 #[cfg(feature = "compiler")]
 pub use profile::*;
 pub use search::SearchIndex;
+
+#[cfg(feature = "compiler")]
+mod compiler;
+#[cfg(feature = "compiler")]
+pub use compiler::{Compiler, Semantic, slug};

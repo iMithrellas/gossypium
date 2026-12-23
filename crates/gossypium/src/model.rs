@@ -280,6 +280,29 @@ impl Node {
             _ => &[],
         }
     }
+
+    #[cfg(feature = "compiler")]
+    pub(crate) fn children_mut(&mut self) -> &mut [Node] {
+        match self {
+            Self::Paragraph { children }
+            | Self::Heading { children, .. }
+            | Self::Emphasis { children }
+            | Self::Strong { children }
+            | Self::Strikethrough { children }
+            | Self::Quote { children }
+            | Self::Callout { children, .. }
+            | Self::List { children, .. }
+            | Self::Item { children }
+            | Self::Table { children, .. }
+            | Self::TableHead { children }
+            | Self::TableRow { children }
+            | Self::TableCell { children }
+            | Self::Footnote { children, .. }
+            | Self::Link { children, .. }
+            | Self::Transclusion { children, .. } => children,
+            _ => &mut [],
+        }
+    }
 }
 
 /// Readable text for previews, indexing, simple renderers and accessibility labels.

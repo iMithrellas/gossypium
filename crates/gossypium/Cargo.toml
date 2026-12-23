@@ -8,13 +8,14 @@ repository.workspace = true
 
 [features]
 default = ["compiler"]
-compiler = ["dep:blake3", "dep:percent-encoding", "dep:pulldown-cmark", "dep:serde-saphyr", "dep:walkdir"]
+compiler = ["dep:blake3", "dep:linkify", "dep:percent-encoding", "dep:pulldown-cmark", "dep:serde-saphyr", "dep:walkdir"]
 
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 blake3 = { version = "1.8", optional = true }
+linkify = { version = "0.12", optional = true }
 percent-encoding = { version = "2.3", optional = true }
 pulldown-cmark = { version = "0.13.4", default-features = false, optional = true }
 serde-saphyr = { version = "1.3", default-features = false, features = ["deserialize"], optional = true }
@@ -22,3 +23,9 @@ walkdir = { version = "2.5", optional = true }
 
 [dev-dependencies]
 tempfile.workspace = true
+criterion.workspace = true
+
+[[bench]]
+name = "pipeline"
+harness = false
+required-features = ["compiler"]

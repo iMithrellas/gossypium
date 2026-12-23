@@ -1,0 +1,16 @@
+content = "content"
+profile = "novel"
+
+[site]
+title = "Small Hours at Sea"
+layout = "reader"
+lore = true
+css = ":root { --accent: #c38956; }"
+
+[profiles.novel]
+output = "dist/novel"
+levels = ["public"]
+
+[profiles.readers]
+output = "dist/readers"
+levels = ["public", "beta"]

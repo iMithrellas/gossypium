@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="328" height="328" viewBox="0 0 164 164">
+  <title>Steel blade with a brass hilt</title>
+  <rect x="3" y="3" width="158" height="158" rx="23" fill="#192531" stroke="#68828a" stroke-width="2"/>
+  <g fill="none" stroke="#375060">
+    <circle cx="82" cy="82" r="59"/>
+    <circle cx="82" cy="82" r="54"/>
+    <path d="M82 15v23m0 88v23M15 82h23m88 0h23M36 36l18 18m56 56 18 18"/>
+  </g>
+  <g transform="rotate(45 82 82)" stroke="#101c29" stroke-linejoin="round" stroke-width="2">
+    <path fill="#8ea7bd" d="M82 -1 94 27 91 113H73L70 27Z"/>
+    <path fill="#eff3ed" d="m82 2 1 98-9 10-3-83Z" stroke="none"/>
+    <path fill="#648299" d="M82 8v92l8 9 2-82Z" stroke="none"/>
+    <path fill="#385469" stroke="none" d="m82 18 3 12-1 67-2 4-2-4-1-67Z"/>
+    <path fill="#865035" d="M76 114h12v31H76z"/>
+    <path stroke="#db9750" d="m77 120 10 5m-10 2 10 5m-10 2 10 5"/>
+    <path fill="#d99848" d="m52 103 8 3 22 3 22-3 8-3 1 9-31 6-31-6Z"/>
+    <path fill="#ffe5a0" stroke="none" d="m53 105 29 5 29-5-3 4-26 4-26-4Z"/>
+    <path fill="#ffc76d" d="m82 104 9 9-9 9-9-9Zm0 35 9 8-9 8-9-8Z"/>
+    <path fill="#2f8791" d="m82 109 4 4-4 4-4-4Z"/>
+  </g>
+  <path fill="#ffdf91" d="m120 20 2 8 8 2-8 2-2 8-2-8-8-2 8-2Zm-78 43 2 6 6 2-6 2-2 6-2-6-6-2 6-2Z"/>
+</svg>
